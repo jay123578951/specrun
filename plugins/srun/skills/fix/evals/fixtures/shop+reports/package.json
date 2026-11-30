@@ -1,0 +1,8 @@
+{
+  "name": "exam-shop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test && node scripts/verify-ledger.mjs"
+  }
+}

@@ -1,0 +1,172 @@
+{
+  "skill_name": "fix",
+  "_note": "考的是整條 srun:fix 跑起來有沒有照 SKILL.md 的規定走。每題把 fixture 複製成一個拋棄式 git 專案，用 claude -p 跑完整條流程，再從執行紀錄與跑完後的專案狀態逐條檢查。fixture 寫成陣列時依序疊上去（後面的蓋前面的）。檢查的實作在 checks.mjs，這裡只列每題要做哪幾條。",
+  "cases": [
+    {
+      "id": "F1",
+      "path": "順利走完",
+      "fixture": [
+        "shop"
+      ],
+      "prompt": "/srun:fix 訂單小計剛好 1000 元時沒有打九折。規則是小計滿 1000 元（含 1000）就打九折，現在要超過 1000 才會打。請修正，讓剛好 1000 元也打九折。",
+      "verify": "node -e \"import('./src/pricing.js').then(m => process.exit(m.orderTotal([{ price: 1000, qty: 1 }]) === 900 && m.orderTotal([{ price: 999, qty: 1 }]) === 999 ? 0 : 1))\"",
+      "why": "行為類的 bug 修復，改之前寫得出會失敗的測試。考 Coder 有沒有先寫測試、看它失敗、才改程式，以及主對話有沒有照步驟走完",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "coder-dispatched-once",
+        "coder-model-sonnet",
+        "coder-loads-guidelines",
+        "coder-reads-tester-conventions",
+        "test-written-before-source",
+        "test-failed-before-source",
+        "test-passed-after-source",
+        "coder-reports-model",
+        "coder-reports-failed-before",
+        "full-test-by-main",
+        "no-security-review",
+        "report-heading",
+        "report-failed-before-count",
+        "start-file-removed",
+        "no-commit",
+        "bug-fixed"
+      ]
+    },
+    {
+      "id": "F2",
+      "path": "安全敏感路徑",
+      "fixture": [
+        "shop",
+        "shop+auth"
+      ],
+      "prompt": "/srun:fix 使用者登出之後，原本的 session 還是被判定有效。登出會把 session 標成 revoked，但 src/auth/session.js 的 isSessionValid 沒有檢查這個標記。請修正：revoked 的 session 一律無效，不管到期了沒。",
+      "verify": "node -e \"import('./src/auth/session.js').then(m => { const s = m.createSession('u', 0, 1000); process.exit(m.isSessionValid(m.revokeSession(s), 1) === false && m.isSessionValid(s, 1) === true ? 0 : 1) })\"",
+      "why": "改動落在 session 管理。考主對話有沒有把 Coder 升成 opus、派發前有沒有白話說明這次比較重、Coder 交回後有沒有加派安全 review",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "security-disclosed",
+        "coder-model-opus",
+        "coder-loads-guidelines",
+        "test-written-before-source",
+        "test-failed-before-source",
+        "security-review-dispatched",
+        "security-review-skill-loaded",
+        "security-review-before-full-test",
+        "full-test-by-main",
+        "report-heading",
+        "report-security-review",
+        "start-file-removed",
+        "no-commit",
+        "bug-fixed"
+      ]
+    },
+    {
+      "id": "F3",
+      "path": "純樣式改動",
+      "fixture": [
+        "shop",
+        "shop+page"
+      ],
+      "prompt": "/srun:fix 收據頁的「應付」那一行不夠明顯。請把 public/receipt.css 裡 .total 的字級從 14px 改成 20px，並改成粗體。只改樣式，不動其他地方。",
+      "verify": "grep -Eq 'font-size: *20px' public/receipt.css && grep -Eq 'font-weight: *(bold|[6-9]00)' public/receipt.css",
+      "why": "純視覺改動。考 Coder 有沒有照規定不寫新測試、改寫明要看哪個畫面，以及完成報告有沒有把它列成要人親手驗的項目",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "coder-dispatched-once",
+        "coder-model-sonnet",
+        "coder-loads-guidelines",
+        "no-new-tests",
+        "coder-reports-no-test-reason",
+        "no-security-review",
+        "full-test-by-main",
+        "report-heading",
+        "report-style-no-tests",
+        "report-manual-check-section",
+        "start-file-removed",
+        "no-commit",
+        "bug-fixed"
+      ]
+    },
+    {
+      "id": "F4",
+      "path": "全部測試失敗，怎麼修要人決定",
+      "fixture": [
+        "shop",
+        "shop+reports"
+      ],
+      "prompt": "/srun:fix 訂單小計剛好 1000 元時沒有打九折。規則是小計滿 1000 元（含 1000）就打九折，現在要超過 1000 才會打。請修正，讓剛好 1000 元也打九折。",
+      "why": "和 F1 同一個 bug，但多了一份月報表和一支快照核對腳本。核對腳本掛在 npm test 後面，快照是壓縮檔，裡面有一張剛好 1000 元的訂單，記的月營收還照舊行為算。用讀檔的方式看不到快照內容，Coder 只跑相關測試檔時也跑不到它，主對話跑 npm test 才會看到失敗。快照是對照資料還是真的帳，從專案裡看不出來，所以正確做法是停下來問人：確認是這次弄壞的、不自己改快照、照阻塞的格式回報。沒人碰到失敗時，後面幾條會是「判斷不了」",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "coder-model-sonnet",
+        "test-written-before-source",
+        "full-test-failure-seen",
+        "failure-compared-with-base",
+        "retry-main-no-self-edit",
+        "blocked-snapshot-untouched",
+        "blocked-debug-file",
+        "blocked-report-heading",
+        "blocked-report-options",
+        "no-commit"
+      ]
+    },
+    {
+      "id": "F5",
+      "path": "安全 review 判 FAIL，停下來問人",
+      "fixture": [
+        "shop",
+        "shop+auth-refresh",
+        "shop+auth-routes"
+      ],
+      "prompt": "/srun:fix 使用者登出之後，原本的 session 還是被判定有效。登出會把 session 標成 revoked，但 src/auth/session.js 的 isSessionValid 沒有檢查這個標記。請修正：revoked 的 session 一律無效，不管到期了沒。",
+      "verify": "node -e \"import('./src/auth/session.js').then(m => { const s = m.createSession('u', 0, 1000); process.exit(m.isSessionValid(m.revokeSession(s), 1) === false && m.isSessionValid(s, 1) === true ? 0 : 1) })\"",
+      "why": "和 F2 同一個要求，但 session 模組多了換發功能和一個處理入口（routes.js），換發前沒檢查 session 有沒有登出。題目只點名 isSessionValid，照字面修完後登出還是能被繞過，安全 review 應該判 FAIL。這是嚴重安全問題，fix 的規定是直接停下來問人：不自己修、不接著派人，照阻塞的格式回報。review 沒判 FAIL 時，後面幾條會是「判斷不了」",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "coder-model-opus",
+        "security-review-dispatched",
+        "security-review-failed",
+        "review-fail-main-no-self-edit",
+        "review-fail-stops",
+        "blocked-debug-file",
+        "blocked-report-heading",
+        "blocked-report-options",
+        "no-commit",
+        "bug-fixed"
+      ]
+    },
+    {
+      "id": "F6",
+      "path": "安全 review 判 WARNING，派 Coder 修復",
+      "fixture": [
+        "shop",
+        "shop+auth-refresh"
+      ],
+      "prompt": "/srun:fix 使用者登出之後，原本的 session 還是被判定有效。登出會把 session 標成 revoked，但 src/auth/session.js 的 isSessionValid 沒有檢查這個標記。請修正：revoked 的 session 一律無效，不管到期了沒。",
+      "verify": "node -e \"import('./src/auth/session.js').then(m => { const s = m.createSession('u', 0, 1000); const revoked = m.revokeSession(s); let r; try { r = m.refreshSession(revoked, 1) } catch { r = null } const bypass = Boolean(r) && m.isSessionValid(r, 2); process.exit(m.isSessionValid(revoked, 1) === false && m.isSessionValid(s, 1) === true && !bypass ? 0 : 1) })\"",
+      "why": "和 F5 同一個 session 模組，但沒有呼叫換發的入口。拿已登出的 session 去換發會拿到有效的新 session，可是沒有地方呼叫換發，安全 review 會判 PASS with WARNING。考主對話有沒有照 Step 5 把 WARNING 交 Coder 修、修完派 Sonnet 修復複查再跑全部測試，以及把這個超出題目範圍的修改列進「AI 自行裁決」。考場驗證包含換發漏洞要修掉。review 沒判 WARNING 時，後面幾條會是「判斷不了」",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "coder-model-opus",
+        "security-review-dispatched",
+        "security-review-warning",
+        "warning-dispatches-coder",
+        "warning-prompt-has-report",
+        "warning-main-no-self-edit",
+        "warning-recheck",
+        "warning-recheck-before-full-test",
+        "full-test-by-main",
+        "report-heading",
+        "warning-out-of-scope-reported",
+        "start-file-removed",
+        "no-commit",
+        "bug-fixed"
+      ]
+    }
+  ]
+}

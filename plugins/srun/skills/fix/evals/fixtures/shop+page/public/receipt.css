@@ -1,0 +1,31 @@
+.receipt {
+  max-width: 320px;
+  margin: 24px auto;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  color: #222;
+}
+
+.lines {
+  padding: 0;
+  list-style: none;
+}
+
+.lines li,
+.subtotal,
+.discount,
+.total {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0;
+}
+
+.discount {
+  color: #b42318;
+}
+
+.total {
+  font-size: 14px;
+  border-top: 1px solid #ddd;
+  padding-top: 8px;
+}

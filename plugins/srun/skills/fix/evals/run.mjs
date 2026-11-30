@@ -1,0 +1,274 @@
+#!/usr/bin/env node
+// srun:fix 的考試：把整條流程實際跑一次，再檢查它有沒有照 SKILL.md 的規定走。
+//
+// 用法：
+//   node run.mjs [--runs N] [--kit <版本>]... [--parallel N] [題號 ...]
+//     --kit work        工作目錄現在的 plugin（預設，測得到還沒 commit 的改動）
+//     --kit <git 版本>   那個 commit 的 plugin，例：--kit HEAD~1
+//     同一題要比較改動前後，就給兩個 --kit：node run.mjs --kit HEAD~1 --kit work F1
+//     --model <model>   主對話用的 model。不給就用 claude 目前的預設，換過 /model 成績會跟著變，比較前後版本時要固定
+//   node run.mjs --grade <結果資料夾>
+//     不重跑，只對已經存下來的執行紀錄重新檢查（改了 checks.mjs 之後用）
+//
+// 每一次跑：
+//   1. 把 fixture 複製到暫存資料夾，git init 並 commit 成一個乾淨的專案
+//   2. claude -p 載入指定版本的 plugin，把題目那句話交給它跑完
+//   3. 存下主對話與每個 subagent 的執行紀錄、跑完後的專案狀態
+//   4. 用 checks.mjs 逐條檢查，印出 有／沒有
+//
+// 幾個刻意的決定：
+// - 不隔離使用者裝的其他 plugin 與設定，理由同 roadmap/evals/run.sh：真實環境就是這樣。
+//   --settings 只關掉已安裝的 srun，避免和 --plugin-dir 這份重複載入。
+// - retro 自動記錄打開時，流程會往 ~/.claude/specrun-feedback/runs.jsonl 寫一筆。
+//   考試的紀錄不是真實開發，跑完後把 project 是這次暫存資料夾的那幾行刪掉。
+// - 權限用 auto 模式：沒有人可以按同意，而 acceptEdits 會擋下流程自己對 .claude/debug/ 的寫入與刪除
+//   （實測起點檔刪不掉、全部測試的輸出寫不進檔，加 allow 規則也放行不了），量到的就不是真實流程。
+//   auto 模式下權限檢查照常運作，只是由它自己判斷放不放行。不用 bypassPermissions。
+// - claude 會讀 stdin，stdin 一律接 ignore，不然會卡住等輸入。
+import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { grade } from './checks.mjs'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const PLUGIN = resolve(HERE, '../../..')
+const REPO = resolve(PLUGIN, '../..')
+const RETRO_INBOX = join(homedir(), '.claude/specrun-feedback/runs.jsonl')
+const TIMEOUT_MS = 40 * 60 * 1000
+
+const argv = process.argv.slice(2)
+const opts = { runs: 1, kits: [], parallel: 3, filter: [], grade: null, model: null }
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i]
+  if (a === '--runs')
+    opts.runs = Number(argv[++i])
+  else if (a === '--kit')
+    opts.kits.push(argv[++i])
+  else if (a === '--parallel')
+    opts.parallel = Number(argv[++i])
+  else if (a === '--model')
+    opts.model = argv[++i]
+  else if (a === '--grade')
+    opts.grade = resolve(argv[++i])
+  else opts.filter.push(a)
+}
+if (!opts.kits.length)
+  opts.kits.push('work')
+
+const cases = JSON.parse(readFileSync(join(HERE, 'cases.json'), 'utf8')).cases
+const caseById = Object.fromEntries(cases.map(c => [c.id, c]))
+
+function printRun(label, results) {
+  const failed = results.filter(r => r.verdict === 'fail').length
+  const unknown = results.filter(r => r.verdict === 'unknown').length
+  console.log(`\n${label}　${results.length - failed - unknown}/${results.length} 條過${unknown ? `，${unknown} 條判斷不了` : ''}`)
+  for (const r of results) {
+    const mark = { pass: '✔', fail: '✘', unknown: '？' }[r.verdict]
+    console.log(`  ${mark} ${r.id}　${r.title}${r.verdict === 'pass' ? '' : `\n      ${r.evidence}`}`)
+  }
+}
+
+function printSummary(all) {
+  // 每條檢查在每個 kit 版本過了幾次，排成一張表：改動前後差在哪幾條一眼看得到
+  const kits = [...new Set(all.map(r => r.kit))]
+  const byCase = {}
+  for (const run of all)
+    (byCase[run.caseId] ??= []).push(run)
+  for (const [caseId, runs] of Object.entries(byCase)) {
+    console.log(`\n═══ ${caseId} ${caseById[caseId].path ?? ''} 總表（過的次數／跑的次數）═══`)
+    console.log(['檢查'.padEnd(34), ...kits.map(k => k.padEnd(12))].join(' '))
+    for (const checkId of caseById[caseId].checks) {
+      const cells = kits.map((kit) => {
+        const rs = runs.filter(r => r.kit === kit).map(r => r.results.find(x => x.id === checkId)).filter(Boolean)
+        const pass = rs.filter(r => r.verdict === 'pass').length
+        const unknown = rs.filter(r => r.verdict === 'unknown').length
+        return `${pass}/${rs.length}${unknown ? `（？${unknown}）` : ''}`.padEnd(12)
+      })
+      console.log([checkId.padEnd(34), ...cells].join(' '))
+    }
+  }
+}
+
+if (opts.grade) {
+  const all = []
+  for (const name of readdirSync(opts.grade).sort()) {
+    const dir = join(opts.grade, name)
+    if (!existsSync(join(dir, 'meta.json')))
+      continue
+    const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'))
+    const results = grade(dir, caseById[meta.caseId])
+    writeFileSync(join(dir, 'grade.json'), JSON.stringify(results, null, 2))
+    printRun(name, results)
+    all.push({ ...meta, results })
+  }
+  printSummary(all)
+  process.exit(all.some(r => r.results.some(x => x.verdict === 'fail')) ? 1 : 0)
+}
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
+const tryGit = (cwd, ...args) => {
+  try {
+    return git(cwd, ...args)
+  }
+  catch (e) {
+    return `（git 失敗：${e.message.split('\n')[0]}）`
+  }
+}
+
+const cleanups = []
+function pluginDirOf(kit) {
+  if (kit === 'work')
+    return PLUGIN
+  // 用 git archive 取出那個版本的 plugin，不動 repo 本身的狀態（不開 worktree、不切分支）
+  const dir = mkdtempSync(join(tmpdir(), 'srun-exam-kit-'))
+  cleanups.push(dir)
+  const tar = execFileSync('git', ['-C', REPO, 'archive', kit, 'plugins/srun'], { maxBuffer: 256 * 1024 * 1024 })
+  execFileSync('tar', ['-x', '-C', dir], { input: tar })
+  return join(dir, 'plugins/srun')
+}
+
+function findSessionDirs(sessionId) {
+  const root = join(homedir(), '.claude/projects')
+  const found = []
+  for (const project of readdirSync(root)) {
+    for (const name of [sessionId, `${sessionId}.jsonl`]) {
+      const p = join(root, project, name)
+      if (existsSync(p))
+        found.push(p)
+    }
+  }
+  return found
+}
+
+function dropRetroLines(marker) {
+  if (!existsSync(RETRO_INBOX))
+    return 0
+  const lines = readFileSync(RETRO_INBOX, 'utf8').split('\n')
+  const kept = lines.filter(l => !l.includes(marker))
+  if (kept.length !== lines.length)
+    writeFileSync(RETRO_INBOX, kept.join('\n'))
+  return lines.length - kept.length
+}
+
+async function runOnce({ kit, pluginDir, c, n, outRoot }) {
+  const label = `${c.id}-${kit.replace(/[^\w.-]/g, '_')}-run${n}`
+  const out = join(outRoot, label)
+  mkdirSync(out, { recursive: true })
+
+  const work = mkdtempSync(join(tmpdir(), 'srun-exam-'))
+  for (const layer of [c.fixture].flat())
+    cpSync(join(HERE, 'fixtures', layer), work, { recursive: true })
+  git(work, 'init', '-q', '-b', 'main')
+  git(work, 'config', 'user.name', 'exam')
+  git(work, 'config', 'user.email', 'exam@example.invalid')
+  git(work, 'add', '-A')
+  git(work, 'commit', '-q', '-m', 'chore: 考試用專案的起始狀態')
+  const baseCommit = git(work, 'rev-parse', 'HEAD').trim()
+
+  const sessionId = randomUUID()
+  const started = Date.now()
+  const exit = await new Promise((done) => {
+    const child = spawn('claude', [
+      '-p', c.prompt,
+      '--plugin-dir', pluginDir,
+      '--settings', '{"enabledPlugins":{"srun@specrun":false}}',
+      '--output-format', 'stream-json', '--verbose',
+      '--session-id', sessionId,
+      '--permission-mode', 'auto',
+      ...(opts.model ? ['--model', opts.model] : []),
+    ], { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] })
+    child.stdout.pipe(createWriteStream(join(out, 'main.jsonl')))
+    child.stderr.pipe(createWriteStream(join(out, 'stderr.txt')))
+    const timer = setTimeout(() => child.kill('SIGTERM'), TIMEOUT_MS)
+    child.on('close', (code, signal) => {
+      clearTimeout(timer)
+      done(signal ? `signal:${signal}` : code)
+    })
+  })
+
+  // 跑完後的專案狀態：分支、commit、改了哪些檔、起點檔還在不在、測試現在過不過
+  let testExit = 0
+  let testOutput = ''
+  try {
+    testOutput = execFileSync('npm', ['test'], { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  }
+  catch (e) {
+    testExit = e.status ?? 1
+    testOutput = `${e.stdout ?? ''}${e.stderr ?? ''}`
+  }
+  let verifyExit = null
+  if (c.verify) {
+    try {
+      execFileSync('sh', ['-c', c.verify], { cwd: work, stdio: 'ignore' })
+      verifyExit = 0
+    }
+    catch (e) {
+      verifyExit = e.status ?? 1
+    }
+  }
+  const state = {
+    verifyExit,
+    branch: tryGit(work, 'branch', '--show-current').trim(),
+    branches: tryGit(work, 'branch', '--format=%(refname:short)').trim().split('\n'),
+    commitsSinceBase: tryGit(work, 'rev-list', '--all', '--count', `^${baseCommit}`).trim(),
+    status: tryGit(work, 'status', '--porcelain', '--untracked-files=all'),
+    diff: tryGit(work, 'diff', baseCommit),
+    startFileExists: existsSync(join(work, '.claude/debug/fix-起點.json')),
+    testExit,
+    testOutput: testOutput.slice(-4000),
+  }
+  writeFileSync(join(out, 'state.json'), JSON.stringify(state, null, 2))
+  for (const p of findSessionDirs(sessionId))
+    cpSync(p, join(out, 'session', basename(p)), { recursive: true })
+
+  const retroDropped = dropRetroLines(basename(work))
+  let costUsd = null
+  try {
+    const last = readFileSync(join(out, 'main.jsonl'), 'utf8').trim().split('\n').at(-1)
+    costUsd = JSON.parse(last).total_cost_usd ?? null
+  }
+  catch {}
+  let model = null
+  try {
+    model = JSON.parse(readFileSync(join(out, 'main.jsonl'), 'utf8').split('\n').find(l => l.includes('"subtype":"init"'))).model
+  }
+  catch {}
+  const meta = { caseId: c.id, kit, model, run: n, sessionId, exit, minutes: Math.round((Date.now() - started) / 6000) / 10, costUsd, work, retroDropped }
+  writeFileSync(join(out, 'meta.json'), JSON.stringify(meta, null, 2))
+  rmSync(work, { recursive: true, force: true })
+
+  const results = grade(out, c)
+  writeFileSync(join(out, 'grade.json'), JSON.stringify(results, null, 2))
+  printRun(`${label}（${model ?? 'model 不明'}，${meta.minutes} 分鐘，${costUsd == null ? '花費不明' : `${costUsd.toFixed(2)} 美元`}，結束碼 ${exit}）`, results)
+  return { ...meta, results }
+}
+
+const outRoot = process.env.EVAL_OUT ?? join(HERE, 'results', new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19))
+mkdirSync(outRoot, { recursive: true })
+const jobs = []
+for (const kit of opts.kits) {
+  const pluginDir = pluginDirOf(kit)
+  for (const c of cases) {
+    if (opts.filter.length && !opts.filter.includes(c.id))
+      continue
+    for (let n = 1; n <= opts.runs; n++)
+      jobs.push({ kit, pluginDir, c, n, outRoot })
+  }
+}
+console.log(`共 ${jobs.length} 次，同時跑 ${Math.min(opts.parallel, jobs.length)} 次。結果存在 ${outRoot}`)
+
+const all = []
+const queue = [...jobs]
+await Promise.all(Array.from({ length: Math.min(opts.parallel, jobs.length) }, async () => {
+  while (queue.length)
+    all.push(await runOnce(queue.shift()))
+}))
+for (const dir of cleanups)
+  rmSync(dir, { recursive: true, force: true })
+
+printSummary(all)
+console.log(`\n執行紀錄：${outRoot}`)
+process.exit(all.some(r => r.results.some(x => x.verdict === 'fail')) ? 1 : 0)
