@@ -100,7 +100,7 @@ Coder 預設 sonnet。本 skill 為決策已收斂的小改動，故 `/srun:feat
 3. 更新後的 spec 段落作為驗收依據注入 Coder 派發 prompt（見 Coder 實作（Step 4））
 ```
 
-派發前在對話寫一行：`Spec 影響判斷：比對 {哪些 spec}，涵蓋 {哪些檔案}，{結論}`。Spec 輕量複核（Step 6）以這行的檔案為判斷範圍。
+判斷範圍就是 Coder 派發 prompt 的「可能相關的檔案」清單：Spec 影響判斷涵蓋這些檔，Spec 輕量複核（Step 6）也拿這份清單比對。
 
 判斷中若發現其實需要**新的** spec（新增 API/元件、行為值得規格化）→ 這不是本 skill 該做的事，停下建議升 `/srun:feat`。
 
@@ -168,21 +168,31 @@ Spec 改動先留在工作區，不單獨 commit——最後與 code 同一個 c
 改動觸及安全敏感路徑時（與 Coder 升 Opus 同一訊號），Coder 交回結果後、Spec 輕量複核之前，自動補派一次 **adversarial Opus review**——與 `/srun:feat` 同款訊號同款待遇。
 
 - Orchestrator 載入 `srun:review` skill，依其 Reviewer Subagent Prompt 模板展開後派發 subagent（`subagent_type: opus-reviewer`——plugin agent 已鎖 model 與工具白名單；展開後 prompt 已內含完整規範，subagent 不另行載入 `srun:review`），`{adversarial}=true`、scope 為本次修改檔案的 diff，prompt 末段附上改動清單（派發前跑一次）
+- **PASS with WARNING 也修**（與 `/srun:feat` 同款，修完就好、不算輪）：WARNING 交 Coder 修 → 交回結果前自跑三項檢查 → Sonnet 修復複查。WARNING 指到這次改動以外的地方、修了會擴大範圍時，照修，並列進完成報告的「AI 自行裁決」
 - **FAIL 的修復走完整靜態關卡**：Coder 修 → 交回結果前自跑三項檢查（lint + typecheck + 相關測試）→ Sonnet 修復複查（只審修復 diff）。次數與停下問人的時機沿用下方 Retry 迴路；嚴重安全問題 → 直接停下來問人
 - Subagent 派發失敗 → 停下來問人（派發失敗也不改由主對話自己審）
 
 ### Step 5.5: 全部測試（主對話自跑，只跑一次）
 
-Coder 交回、安全 review 這關過了之後（沒觸發安全 review 就是 Coder 交回之後），主對話自己跑一次全部測試。跑法照 `/srun:feat` 的 Step 6.3（背景跑、輸出寫檔、只讀摘要和失敗項目、看 exit code 判斷全綠），有失敗時照同一段分清楚是不是這次弄壞的（`{baseBranch}` ＝開工作分支前所在的分支），見 `${CLAUDE_SKILL_DIR}/../feat/SKILL.md`。
+Coder 交回、安全 review 這關過了之後（沒觸發安全 review 就是 Coder 交回之後），主對話自己跑一次全部測試：背景跑、輸出寫檔、只讀摘要和失敗項目、看 exit code 判斷全綠。輸出檔留到判定完才刪；摘要沒抓到就回頭讀這份檔，不重跑。
 
-- 全綠，或失敗全部判定為不穩定、預期內或既有失敗 → Spec 輕量複核（Step 6）
-- 有這次弄壞的失敗 → 進入 Retry 迴路（見下方）。修完要不要再跑全部，照共用檔的「全部測試只跑一次」
+有失敗時，先分清楚是不是這次弄壞的（不動目前的工作目錄，不用 stash）：
+
+1. 失敗的測試在目前分支單獨重跑一次。過了的標為不穩定，不往下比對
+2. 其餘的用 `git worktree` 另開臨時目錄，在開工作分支前的版本（`git merge-base {baseBranch} HEAD`，`{baseBranch}` ＝開工作分支前所在的分支）跑同一批測試，跑完刪掉臨時目錄
+3. 基準版本同一條失敗、原因也相同 → 既有失敗；基準版本通過，或失敗原因不同 → 這次弄壞的。判定要有實跑結果，基準版本跑不起來 → 停下來問人
+
+依判定往下走：
+
+- 全綠，或失敗全部判定為不穩定或既有失敗 → Spec 輕量複核（Step 6）
+- 這次弄壞的、照預期行為就知道怎麼修 → 進入 Retry 迴路（見下方）。修完要不要再跑全部，照共用檔的「全部測試只跑一次」
+- 這次弄壞的、但修法要人決定（例如失敗的是測試或資料裡記的預期值，從專案看不出它該跟著新行為改，還是代表別的地方要另外處理）→ 停下來問人，照「遇到阻塞」輸出：先寫 debug 檔，報告標題是 `## Pipeline 暫停：{問題摘要}`，結尾列 fix 版的三個選項。全部測試沒過，不出完成報告
 
 ### Step 6: Spec 輕量複核（commit 前）
 
 Spec 影響判斷（Step 3）已做過 spec-first 影響判斷；此處只做一行輕量複核，防**實作過程中的範圍外溢**（Coder 實際改動超出派發宣告範圍時，可能觸及 Spec 影響判斷未評估的規格）：
 
-- 跑一次改動清單，比對清單上的檔案與 Spec 影響判斷的判斷範圍：一致 → 不用標記；超出 → 對超出部分補跑一次 Spec 影響判斷，有影響即補更新 spec，並列進完成報告的「AI 自行裁決」（人沒同意過這段 spec 改動）
+- 跑一次改動清單，比對清單上的檔案與 Coder 派發 prompt 列的「可能相關的檔案」：一致 → 不用標記；超出 → 對超出部分補跑一次 Spec 影響判斷，有影響即補更新 spec，並列進完成報告的「AI 自行裁決」（人沒同意過這段 spec 改動）
 - Coder 有回報「規格缺口」→ 每條視同 Spec 影響判斷找到的 spec 影響，補寫進對應 spec（場景 (i) 主規格、場景 (ii) 該 change 的 delta spec）；缺口條目同時列進完成報告供人確認
 
 ### Step 7: 報告結果
