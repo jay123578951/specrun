@@ -79,7 +79,7 @@ flowchart LR
 
 ### 流程內部跑什麼
 
-`feat` / `fix` 跑起來，內部依序派發這幾關。每一關的判準、為什麼這樣定，見 [pipeline.md](pipeline.md)。
+`feat` / `fix` 跑起來，內部依序派發這幾關。每一關照什麼順序做哪些事，見 [roles.md](roles.md) 的步驟圖。每一關的判準、為什麼這樣定，見 [pipeline.md](pipeline.md)。
 
 | 關卡 | model | 做什麼 | 什麼情況退回 |
 | ---- | ----- | ------ | ------------ |
