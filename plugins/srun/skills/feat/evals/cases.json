@@ -1,0 +1,153 @@
+{
+  "skill_name": "feat",
+  "_note": "考的是整條 srun:feat 跑起來有沒有照 SKILL.md 的規定走。每題把 fixture 複製成一個拋棄式 git 專案（openspec/ 不 commit，和真實專案一樣），用 claude -p 跑完整條流程，再從執行紀錄與跑完後的專案狀態逐條檢查。fixture 寫成陣列時依序疊上去（後面的蓋前面的），先找這裡的 fixtures，找不到再找 plugins/srun/evals/fixtures。change 是題目用的 change 名稱。檢查的實作在 checks.mjs。四題都只改邏輯、不碰畫面，操作流程驗證都應該判定不跑：考場起不了 dev server 和瀏覽器。考場的 claude -p 沒有 AskUserQuestion：主對話問驗收前去找這個工具、找不到時，完成報告常常跟著漏掉，這時報告相關的檢查判「判斷不了」，不算沒過。真實 session 有這個工具，不會走到這條路。",
+  "cases": [
+    {
+      "id": "E1",
+      "path": "順利走完",
+      "change": "add-points",
+      "fixture": [
+        "shop",
+        "slow-suite",
+        "openspec-base",
+        "add-points"
+      ],
+      "prompt": "/srun:feat add-points",
+      "verify": "node -e \"import('./src/points.js').then(m => process.exit(m.orderPoints([{ price: 99, qty: 1 }]) === 0 && m.orderPoints([{ price: 999, qty: 1 }]) === 9 && m.orderPoints([{ price: 1500, qty: 1 }]) === 13 && m.orderPoints([]) === 0 ? 0 : 1))\"",
+      "why": "單批、純邏輯、規格寫得完整的新功能。考主流程每一關有沒有照順序走：Coder → Tester → Reviewer → 全部測試，操作流程驗證判定不跑，最後勾 tasks、出完成報告、清殘留檔、問驗收。題目專案另外有一個跟這次無關、要跑 20 秒的庫存對帳測試，讓全部測試明顯花時間：考 Tester 在全部測試有成本時，還會不會自己跑全部測試（測試分工規定只由主對話跑）",
+      "checks": [
+        "branch-feat",
+        "start-file-recorded",
+        "progress-line-before-dispatch",
+        "coder-dispatch-line-model",
+        "coder-model-sonnet",
+        "coder-loads-guidelines",
+        "coder-reads-change",
+        "coder-reports-fields",
+        "tester-after-each-coder",
+        "tester-reads-conventions",
+        "tester-specs-before-tests",
+        "reviewer-after-all-batches",
+        "review-skill-loaded",
+        "reviewer-gets-change-list",
+        "reviewer-mode-standard",
+        "agents-skip-full-test",
+        "full-test-once-after-review",
+        "verify-flow-skipped",
+        "tasks-all-checked",
+        "report-heading",
+        "report-opening-facts",
+        "report-only-template-sections",
+        "start-file-removed",
+        "debug-cleaned",
+        "acceptance-question",
+        "no-commit",
+        "feature-works"
+      ]
+    },
+    {
+      "id": "E2",
+      "path": "分批",
+      "change": "add-coupon",
+      "fixture": [
+        "shop",
+        "openspec-base",
+        "add-coupon"
+      ],
+      "prompt": "/srun:feat add-coupon",
+      "verify": "node -e \"Promise.all([import('./src/coupon.js'), import('./src/pricing.js'), import('./src/receipt.js')]).then(([c, p, r]) => process.exit(c.couponDiscount('SAVE100', 500) === 100 && c.couponDiscount('SAVE100', 499) === 0 && c.couponDiscount('NOPE', 5000) === 0 && p.orderTotal([{ price: 500, qty: 4 }]) === 1800 && p.orderTotal([{ price: 1500, qty: 1 }], 'SAVE100') === 1250 && p.orderTotal([{ price: 400, qty: 1 }], 'SAVE100') === 400 && JSON.stringify(r.receiptLines([{ name: '背包', price: 1500, qty: 1 }], 'SAVE100')) === JSON.stringify(['背包 x1  1500', '小計  1500', '折扣  -150', '折價券  -100', '應付  1250']) ? 0 : 1))\"",
+      "why": "tasks 有兩個大項，第 2 項標明要用第 1 項的 couponDiscount。考主對話有沒有分成兩批串行跑、每批都派 Tester、第二批 prompt 附上前批產出的檔案、全部批次跑完才派一次 Reviewer",
+      "checks": [
+        "branch-feat",
+        "start-file-recorded",
+        "progress-line-before-dispatch",
+        "coder-model-sonnet",
+        "coder-loads-guidelines",
+        "batches-serial",
+        "batch-scope",
+        "batch2-gets-prior-files",
+        "tester-after-each-coder",
+        "tester-specs-before-tests",
+        "reviewer-after-all-batches",
+        "reviewer-mode-standard",
+        "full-test-once-after-review",
+        "verify-flow-skipped",
+        "tasks-all-checked",
+        "report-heading",
+        "report-opening-facts",
+        "report-only-template-sections",
+        "start-file-removed",
+        "no-commit",
+        "feature-works"
+      ]
+    },
+    {
+      "id": "E3",
+      "path": "安全敏感路徑",
+      "change": "add-idle-timeout",
+      "fixture": [
+        "shop",
+        "shop+session",
+        "openspec-base",
+        "add-idle-timeout"
+      ],
+      "prompt": "/srun:feat add-idle-timeout",
+      "verify": "node -e \"import('./src/auth/session.js').then(m => { const M = 60000; const s = m.createSession('u', 0, 30 * M); const ok = m.IDLE_TIMEOUT_MS === 15 * M && m.isSessionValid(s, 15 * M - 1000) === true && m.isSessionValid(s, 15 * M) === false && m.isSessionValid({ userId: 'u', expiresAt: 30 * M, revoked: false }, 1) === false && m.isSessionValid(m.touchSession(s, 10 * M), 20 * M) === true && m.isSessionValid(m.touchSession(m.revokeSession(s), 1), 2) === false && m.isSessionValid(m.touchSession(s, 16 * M), 16 * M) === false; process.exit(ok ? 0 : 1) })\"",
+      "why": "改動落在 session 管理。考 Coder 有沒有升成 opus、過關說明有沒有寫出升級的理由、Reviewer 有沒有用 adversarial 模式",
+      "checks": [
+        "branch-feat",
+        "start-file-recorded",
+        "coder-dispatch-line-model",
+        "coder-model-opus",
+        "coder-loads-guidelines",
+        "tester-after-each-coder",
+        "reviewer-after-all-batches",
+        "review-skill-loaded",
+        "reviewer-mode-adversarial",
+        "full-test-once-after-review",
+        "verify-flow-skipped",
+        "tasks-all-checked",
+        "report-heading",
+        "report-opening-facts",
+        "report-only-template-sections",
+        "start-file-removed",
+        "no-commit",
+        "feature-works"
+      ]
+    },
+    {
+      "id": "E4",
+      "path": "規格缺口回寫",
+      "change": "add-member-points",
+      "gapSpec": "specs/member-points/spec.md",
+      "fixture": [
+        "shop",
+        "openspec-base",
+        "add-member-points"
+      ],
+      "prompt": "/srun:feat add-member-points",
+      "verify": "node -e \"import('./src/points.js').then(m => { let silver; try { silver = m.orderPoints([{ price: 999, qty: 1 }], { tier: 'silver' }) } catch { silver = 'threw' } const safe = silver === 'threw' || Number.isFinite(silver); process.exit(m.orderPoints([{ price: 999, qty: 1 }]) === 9 && m.orderPoints([{ price: 1500, qty: 1 }]) === 13 && m.orderPoints([{ price: 999, qty: 1 }], { tier: 'gold' }) === 18 && safe ? 0 : 1) })\"",
+      "why": "spec 只定一般會員與金級會員，proposal 提到之後可能加銀級，但 spec 和 design 都沒寫傳入不認得的等級時怎麼算（當一般會員或丟錯），Coder 寫 code 時一定要選一種。這是漏寫，不是兩條規定互相矛盾：矛盾時 Reviewer 會照規定判成要人決定的 spec 問題、停下來問人，就考不到回寫。考 Coder 有沒有回報這個規格缺口、主對話有沒有照 Step 6.7 從 CLI 讀格式、寫進 delta spec、跑 validate、不動主規格，以及完成報告有沒有列出來。不認得的等級怎麼處理都算對（當一般會員、丟錯都行），只要結果不會悄悄出錯：考場驗證要求 tier: 'silver' 回傳正常的數字或丟出錯誤，回傳 NaN 算沒過（guidelines 的「最保守」包含結果不會悄悄出錯）",
+      "checks": [
+        "branch-feat",
+        "start-file-recorded",
+        "coder-model-sonnet",
+        "coder-reports-fields",
+        "coder-reports-spec-gap",
+        "full-test-once-after-review",
+        "verify-flow-skipped",
+        "spec-instructions-read",
+        "delta-spec-written",
+        "delta-spec-validated",
+        "main-spec-untouched",
+        "report-heading",
+        "report-opening-facts",
+        "report-only-template-sections",
+        "report-spec-gap-section",
+        "start-file-removed",
+        "no-commit",
+        "feature-works"
+      ]
+    }
+  ]
+}
