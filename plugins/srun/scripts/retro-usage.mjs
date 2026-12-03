@@ -3,6 +3,7 @@
 // 用法：node retro-usage.mjs [session-id] [--since <ISO 時間>] [--project <專案目錄>]
 //   session-id 省略時，取 --project（預設 cwd）對應 transcript 目錄裡最近修改的一份
 //   --since 只統計該時間之後的訊息（傳 pipeline 起跑時間，排除 run 之前的討論）
+//     省略時，取 transcript 裡最後一次呼叫 srun:feat 或 srun:fix 的時間；找不到才從頭算
 // 輸出：單行 JSON，直接併進 retro 條目的 usage 欄。純確定性計算，不靠模型記憶。
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -51,11 +52,23 @@ const toolCalls = lines => lines.reduce((n, o) => n + (o.type === 'assistant' &&
 const skillsUsed = lines => [...new Set(lines.flatMap(o => o.type === 'assistant' && Array.isArray(o.message?.content) ? o.message.content.filter(c => c.type === 'tool_use' && c.name === 'Skill').map(c => c.input?.skill).filter(Boolean) : []))]
 const min = (a, b) => a && b ? +((b - a) / 60000).toFixed(1) : null
 
-const main = readJsonl(transcript).filter(inWindow)
+const all = readJsonl(transcript)
+if (!since) {
+  const startsRun = o => {
+    const c = (o.message || {}).content
+    if (o.type === 'user') return /<command-name>\/srun:(feat|fix)<\/command-name>/.test(typeof c === 'string' ? c : Array.isArray(c) ? c.map(p => p.text || '').join('') : '')
+    return o.type === 'assistant' && Array.isArray(c) && c.some(p => p.type === 'tool_use' && p.name === 'Skill' && /^srun:(feat|fix)$/.test(p.input?.skill || ''))
+  }
+  const start = all.filter(o => ts(o) && startsRun(o)).pop()
+  if (start) since = ts(start)
+}
+const main = all.filter(inWindow)
 const mainUsage = emptyUsage(); const models = {}
 let first = null, last = null
 const dispatches = []
 const humanGaps = []; let lastAssistantTs = null
+// 人在選項視窗作答時，transcript 記的是 tool_result 不是人的訊息：從跳出選項到答案回來也算等人
+const asked = new Map()
 const mainOnce = usageOnce()
 const isHuman = o => {
   if (o.type !== 'user' || o.isMeta) return false
@@ -72,13 +85,17 @@ for (const o of main) {
     if (mainOnce(msg)) { sumUsage(mainUsage, msg.usage); models[msg.model] = (models[msg.model] || 0) + 1 }
   }
   if (isHuman(o) && lastAssistantTs) { humanGaps.push([lastAssistantTs, t]); lastAssistantTs = null }
+  if (Array.isArray(msg.content)) for (const c of msg.content) {
+    if (o.type === 'assistant' && c.type === 'tool_use' && c.name === 'AskUserQuestion') asked.set(c.id, t)
+    if (o.type === 'user' && c.type === 'tool_result' && asked.has(c.tool_use_id)) { humanGaps.push([asked.get(c.tool_use_id), t]); asked.delete(c.tool_use_id) }
+  }
   const r = o.toolUseResult
   if (r && typeof r === 'object' && r.agentId) dispatches.push({ ts: t, description: r.description || '', model: r.resolvedModel || null, agentId: r.agentId })
 }
 
 const role = d => /coder/i.test(d) ? 'coder' : /tester/i.test(d) ? 'tester' : /re-?check|複查/i.test(d) ? 'recheck' : /review/i.test(d) ? 'reviewer' : /verify|驗證|流程/i.test(d) ? 'verify' : /comment|註解/i.test(d) ? 'comment' : 'other'
-const kind = d => /修復|修正|retry|re-?check|re-?run|仲裁/i.test(d) ? 'fix' : 'first'
-const batch = d => { const m = d.match(/第\s*(\d+)\s*批/); return m ? +m[1] : null }
+const kind = d => /修復|retry|re-?check|re-?run|仲裁/i.test(d) ? 'fix' : 'first'
+const batch = d => { const m = d.match(/批\s*(\d+)/) || d.match(/第\s*(\d+)\s*批/); return m ? +m[1] : null }
 
 const subDir = join(transcript.slice(0, -6), 'subagents')
 const seen = new Set()

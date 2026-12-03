@@ -65,9 +65,9 @@ retro 追蹤 kit 裡每條**防錯規則**（為了防模型犯錯而寫的規�
 node "${CLAUDE_SKILL_DIR}/../../scripts/retro-usage.mjs" ${CLAUDE_SESSION_ID} --since <pipeline 起跑的 ISO 時間>
 ```
 
-session id 由 Claude Code 載入 skill 時代換，同專案有其他 session 並行也不會抓錯；`--since` 傳 feat／fix 起跑宣告（兩者的 Step 1）的時間，排除 run 之前的討論，不知道就省略。輸出單行 JSON 原樣併進條目的 `usage` 欄：`wallClockMin`（起訖跨度）、`dispatchMin`（各 subagent 用時加總，平行時會大於跨度）、`waitingHumanMin`（助理停下到人回話的空檔，已扣掉同時有 agent 在跑的部分）、`mainThread`（orchestrator 自己的 model 與三種 token）、`byModel`（各 model 的派發數、用時、token）、`dispatches`（每次派發的角色、批次、首派或修復、model、分鐘、工具呼叫次數、載入的 skill、三種 token）。三種 token 是一般輸入、寫入快取、讀取快取；輸出不記，transcript 存的不是最終值。token 記數量不記金額，金額歸檔時用當時價目表算（cache 讀取與一般輸入價差大）。
+session id 由 Claude Code 載入 skill 時代換，同專案有其他 session 並行也不會抓錯；`--since` 傳 feat／fix 起跑宣告（兩者的 Step 1）的時間，排除 run 之前的討論；省略時腳本取本 session 最後一次呼叫 feat／fix 的時間。輸出單行 JSON 原樣併進條目的 `usage` 欄：`wallClockMin`（起訖跨度）、`dispatchMin`（各 subagent 用時加總，平行時會大於跨度）、`waitingHumanMin`（助理停下到人回話、或跳出選項到人作答的空檔，已扣掉同時有 agent 在跑的部分）、`mainThread`（orchestrator 自己的 model 與三種 token）、`byModel`（各 model 的派發數、用時、token）、`dispatches`（每次派發的角色、批次、首派或修復、model、分鐘、工具呼叫次數、載入的 skill、三種 token）。三種 token 是一般輸入、寫入快取、讀取快取；輸出不記，transcript 存的不是最終值。token 記數量不記金額，金額歸檔時用當時價目表算（cache 讀取與一般輸入價差大）。
 
-腳本靠派發時的 `description` 分辨角色與首派／修復：以角色開頭（Coder／Tester／Reviewer／驗證／修復複查／註解），修復派發含「修復」或「修正」。feat／fix 的派發一律照這個寫法。腳本失敗（找不到 transcript、node 不在）→ `usage` 記 `null`，不阻斷（手動呼叫的回顯在用時那行註記原因）。
+腳本靠派發時的 `description` 分辨角色與首派／修復：以角色開頭（Coder／Tester／Reviewer／驗證／修復複查／註解），修復派發含「修復」，批次寫「批 N」。feat／fix 的派發一律照這個寫法。腳本失敗（找不到 transcript、node 不在）→ `usage` 記 `null`，不阻斷（手動呼叫的回顯在用時那行註記原因）。
 
 ### 事件（底線守門，對照事件表列舉，偏離快樂路徑全記）
 
@@ -100,9 +100,10 @@ session id 由 Claude Code 載入 skill 時代換，同專案有其他 session �
 一行 JSON append；事實不寫解讀。append 前以本節格式為模板產生單行 JSON 序列化輸出，不自創欄位、不憑記憶拼格式：
 
 ```json
-{"ts":"<ISO 時間>","project":"<git 根目錄完整路徑>","tier":"feat|fix|guidance","subject":"<change 名或問題摘要>","session":"<session id 或 transcript 路徑（深挖指針）>","guards":{"coderStart":{"model":"sonnet","reason":null},"adversarialFirst":false,"escalation":{"opened":false,"phase":null,"times":0,"passedNextRound":null},"recheck":{"runs":0,"fail":0},"securityReview":{"triggered":false,"verdict":null},"stopLoss":{"fired":false,"reason":null,"humanChoice":null},"modelIds":{"coder":"<id>","reviewer":"<id>"}},"usage":<retro-usage.mjs 的輸出原樣，失敗記 null>,"events":[{"type":"<事件表固定詞彙>","fact":"<一行事實>","where":"<指路：哪關/第幾輪/哪個模組>"}],"stats":{"coderCalls":N,"testerCalls":N,"reviewerCalls":N,"counters":{"dev":N,"final":N}},"observations":[{"fact":"<事件表之外、值得 kit 注意的異常>","evidence":"<證據指路>"}]}
+{"ts":"<ISO 時間>","kit":"<srun 版本號>","project":"<git 根目錄完整路徑>","tier":"feat|fix|guidance","subject":"<change 名或問題摘要>","session":"<session id 或 transcript 路徑（深挖指針）>","guards":{"coderStart":{"model":"sonnet","reason":null},"adversarialFirst":false,"escalation":{"opened":false,"phase":null,"times":0,"passedNextRound":null},"recheck":{"runs":0,"fail":0},"securityReview":{"triggered":false,"verdict":null},"stopLoss":{"fired":false,"reason":null,"humanChoice":null},"modelIds":{"coder":"<id>","reviewer":"<id>"}},"usage":<retro-usage.mjs 的輸出原樣，失敗記 null>,"events":[{"type":"<事件表固定詞彙>","fact":"<一行事實>","where":"<指路：哪關/第幾輪/哪個模組>"}],"stats":{"coderCalls":N,"testerCalls":N,"reviewerCalls":N,"counters":{"dev":N,"final":N}},"observations":[{"fact":"<事件表之外、值得 kit 注意的異常>","evidence":"<證據指路>"}]}
 ```
 
+- `kit`：本 skill 載入路徑裡的版本號（`…/srun/<版本號>/skills/retro`）；路徑裡沒有版本號（開發模式直接載入 repo）就讀 `${CLAUDE_SKILL_DIR}/../../.claude-plugin/plugin.json` 的 `version`
 - `guards`：七個欄位每次都要有值，沒開就記 `false`／`null`／`0`，不省略整個欄位
 - `usage`：只放腳本輸出，不手填、不改數字
 - `events`：只用事件表的固定詞彙；一行事實＋指路，**不寫解讀**（解讀是歸檔模式的事）。快樂路徑 events 為空陣列
