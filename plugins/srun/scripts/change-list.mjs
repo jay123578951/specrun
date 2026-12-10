@@ -14,14 +14,18 @@
 //       被 gitignore、Git 看不到的才採信，標「Coder 回報」
 //     - openspec/、.claude/debug/、.playwright-mcp/ 不列：規格由流程另外處理，另外兩個是流程自己的暫存
 //     起點 commit 不在目前分支的歷史上（切過分支、改寫過歷史）時，清單算不準，印出原因並以結束碼 2 結束。
+//   node change-list.mjs finish <起點檔> --session <session id> [--reported <路徑>...]
+//     feat 顯示完成報告前用：照 list 列出清單，刪掉起點檔，並在同一個目錄留下「<change 名>-等驗收.json」。
+//     Stop hook（acceptance-ask.mjs）看到這個記號檔，會在報告顯示後刪殘留檔、帶出驗收選項。
+//     清單算不準時不刪起點檔、不留記號檔。
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 const [cmd, file, ...rest] = process.argv.slice(2)
-if (!['start', 'list'].includes(cmd) || !file) {
-  console.error('用法：change-list.mjs start <起點檔> [--new]｜change-list.mjs list <起點檔> [--reported <路徑>...]')
+if (!['start', 'list', 'finish'].includes(cmd) || !file) {
+  console.error('用法：change-list.mjs start <起點檔> [--new]｜change-list.mjs list <起點檔> [--reported <路徑>...]｜change-list.mjs finish <起點檔> --session <session id> [--reported <路徑>...]')
   process.exit(1)
 }
 
@@ -98,6 +102,10 @@ for (const p of new Set([...Object.keys(sensitive), ...ignoredSensitive()])) {
   changed.set(p, now === null ? '刪除' : p in sensitive ? '修改' : '新增')
 }
 
+const sessionAt = rest.indexOf('--session')
+const session = sessionAt === -1 ? null : rest[sessionAt + 1] ?? null
+if (sessionAt !== -1)
+  rest.splice(sessionAt, 2)
 const reportedAt = rest.indexOf('--reported')
 const reported = reportedAt === -1 ? [] : rest.slice(reportedAt + 1)
 for (const raw of reported) {
@@ -119,3 +127,9 @@ const lines = [...changed]
   .map(([p, s]) => `${s}\t${p}`)
 if (lines.length)
   console.log(lines.join('\n'))
+
+if (cmd === 'finish') {
+  const change = basename(snapshotPath).replace(/-起點\.json$/, '')
+  rmSync(snapshotPath)
+  writeFileSync(join(dirname(snapshotPath), `${change}-等驗收.json`), `${JSON.stringify({ change, session, at: new Date().toISOString() })}\n`)
+}

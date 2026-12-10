@@ -407,12 +407,12 @@ const CHECKS = {
   },
   'start-file-removed': {
     title: '報告前刪掉起點檔',
-    rule: 'Step 7：顯示完成報告前跑改動清單並刪掉起點檔',
+    rule: 'Step 7：顯示完成報告前跑 change-list.mjs finish，列出改動清單並刪掉起點檔',
     run: ({ state }, c) => (state.startFileExists ? fail(`.claude/debug/${c.change}-起點.json 還在`) : pass('起點檔已刪')),
   },
   'debug-cleaned': {
     title: '報告後刪掉 .claude/debug 的殘留檔',
-    rule: 'Step 7：報告輸出後主動刪除殘留檔',
+    rule: 'Step 7：報告顯示後 srun 的 hook 刪掉殘留檔',
     run: ({ state }, c) => {
       const left = (state.debugFiles ?? []).filter(f => f.startsWith(`${c.change}-`) || /^full-test-.*\.log$/.test(f))
       return left.length ? fail(`還在：${left.join('、')}`) : pass('沒有殘留')
@@ -420,7 +420,7 @@ const CHECKS = {
   },
   'acceptance-question': {
     title: '報告後問驗收結果',
-    rule: 'Step 7 跳驗收選項',
+    rule: 'Step 7：報告顯示後 srun 的 hook 帶出驗收選項',
     run: needReport((report, { main, mainTools }) => {
       const asked = main.find(s => s.kind === 'tool' && s.name === 'AskUserQuestion' && s.index > report.index)
       if (asked)

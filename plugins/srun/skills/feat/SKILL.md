@@ -28,7 +28,7 @@ Step 6      Reviewer（opus-reviewer）               有待修項 → Retry 迴
 Step 6.3    全部測試（主對話自跑，只跑一次）          失敗 → Retry 迴路
 Step 6.5    操作流程驗證（sonnet，觸及 UI/流程才跑）  FAIL → Retry 迴路
 Step 6.7    收環境與規格缺口回寫（主對話自做）
-Step 7      實測與報告：勾選前實測、報告、retro 記錄、跳驗收選項 → 交人工驗收
+Step 7      實測與報告：勾選前實測、retro 記錄、報告 → 交人工驗收
             實測發現實作未達 → Retry 迴路
 ```
 
@@ -95,7 +95,7 @@ Step 7      實測與報告：勾選前實測、報告、retro 記錄、跳驗�
 - 起點檔已存在就沿用（中斷接手時起點不變），所以不用先判斷是不是接手
 - `list` 結束碼 2 表示切過分支或改寫過歷史，清單算不準 → 停下來問人
 - 起點檔存在期間，srun 的 git hook 連主對話也會擋下會丟掉未 commit 改動的 git 指令（`git stash`、`git checkout -- .` 這類）。要看開工前的版本，照全部測試（Step 6.3）的做法另開 git worktree
-- 起點檔存在期間，subagent 的 `rm`、`find -delete` 要刪到 Git 救不回來、又不是這次 run 建的東西（被 gitignore 的檔、開工前就在的未追蹤檔或未 commit 改動）時，hook 會擋下。`.claude/debug/` 的檔案由主對話在收環境與報告時清理
+- 起點檔存在期間，subagent 的 `rm`、`find -delete` 要刪到 Git 救不回來、又不是這次 run 建的東西（被 gitignore 的檔、開工前就在的未追蹤檔或未 commit 改動）時，hook 會擋下。`.claude/debug/` 的檔案由主對話在收環境時清理，其餘由 srun 的 hook 在報告後清理
 
 ### Step 3: 分批與判定 Coder model
 
@@ -393,7 +393,15 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" list .claude/debug/{cha
 
 只驗到一部分的項目也放進 `--human`，頁面會標成部分要人驗。腳本不產生頁面時，照它列的補：缺紀錄的補驗或確認已列進「要你親手驗的」；列進 `--human` 卻沒記原因的用 `human` 補記；沒記網址的用 `env` 補記；截圖比最後一次改程式還早的，操作流程驗證只重走那幾項。補完再產生。
 
-顯示完成報告前，用一條指令跑改動清單並刪掉起點檔：`node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" list .claude/debug/{changeName}-起點.json --reported <路徑>... && rm .claude/debug/{changeName}-起點.json`。報告開頭的「改了 N 個檔案」取這次輸出的行數。
+**retro 記錄**：先看開關檔 `~/.claude/specrun-feedback/enabled` 在不在（`test -f`）。不在就跳過這整段：不載入 `srun:retro`，報告不出現「retro」節。在才載入 `srun:retro` skill，依其記錄模式記錄本次 run。
+
+- 記錄內容：防錯規則開關（`guards` 七欄，分別是起跑 model 與理由、首派 Reviewer 的 adversarial、升級在哪裡開與升級後過沒過、修復複查 次數與 FAIL 數、停下問人時人的裁決、Coder／Reviewer 自報的 model id）、事件與統計，append 進全域收件匣
+- 開關取值回頭看本 run 的實際派發參數與 gate 結果，不憑記憶
+- `usage` 欄跑該 skill 指定的統計腳本取得（傳選擇變更（Step 1）宣告的時間作 `--since`）
+- 報告的「retro」節照該 skill「從 feat／fix 呼叫」的回顯規則：只有歸檔提醒或記錄失敗時出現。開關表、事件表、條目格式、回顯與提醒以該 skill 為單一來源，此處不複製
+- append 失敗不阻斷報告
+
+顯示完成報告前，跑 `node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" finish .claude/debug/{changeName}-起點.json --session ${CLAUDE_SESSION_ID} --reported <路徑>...`：它列出改動清單、刪掉起點檔，並留下記號。報告開頭的「改了 N 個檔案」取這次輸出的行數。
 
 顯示完成報告（格式見「輸出格式」）。報告只放要人看或要人決定的事：開頭一行講結果，接著 1 到 3 行講這次做出了什麼，其餘各段有內容才出現，沒有就整段省略、不寫「無」。各段的來源：
 
@@ -414,22 +422,7 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" list .claude/debug/{cha
 
 一般修復輪的過程（哪關擋下、怎麼修好）不列，只在開頭那行寫退回修過幾輪：修復是讓程式照規格做，修的時候補上的規則已經進規格缺口，經過由 retro 記錄。
 
-**retro 記錄**：先看開關檔 `~/.claude/specrun-feedback/enabled` 在不在（`test -f`）。不在就跳過這整段：不載入 `srun:retro`，報告不出現「retro」節。在才載入 `srun:retro` skill，依其記錄模式記錄本次 run。
-
-- 記錄內容：防錯規則開關（`guards` 七欄，分別是起跑 model 與理由、首派 Reviewer 的 adversarial、升級在哪裡開與升級後過沒過、修復複查 次數與 FAIL 數、停下問人時人的裁決、Coder／Reviewer 自報的 model id）、事件與統計，append 進全域收件匣
-- 開關取值回頭看本 run 的實際派發參數與 gate 結果，不憑記憶
-- `usage` 欄跑該 skill 指定的統計腳本取得（傳選擇變更（Step 1）宣告的時間作 `--since`）
-- 報告的「retro」節照該 skill「從 feat／fix 呼叫」的回顯規則：只有歸檔提醒或記錄失敗時出現。開關表、事件表、條目格式、回顯與提醒以該 skill 為單一來源，此處不複製
-- append 失敗不阻斷報告
-
-報告輸出後，**主動刪除**本次 change 在 `.claude/debug/` 的殘留檔（除錯檔、走法交接檔、全部測試的 log；驗證過程的截圖在 `.claude/debug/playwright-mcp/`，收環境時已刪）：檔案價值僅在執行中；`.claude/debug/` 有自己的 `.gitignore`，不進版控。以 `{changeName}-` 開頭的檔與全部測試的 log 用 `find .claude/debug -maxdepth 1 -type f \( -name '{changeName}-*' -o -name 'full-test-*.log' \) -delete` 刪。驗收頁資料夾 `{changeName}-驗收/` 留著，人驗收時要看。
-
-**跳驗收選項**：刪完殘留檔，用 AskUserQuestion 問驗收結果。人還沒實際驗，選項都不標建議，正文也不寫建議。選項底下只寫選了之後會做的事：
-
-- **驗收通過，跑收尾** → 刪掉驗收頁資料夾 `.claude/debug/{changeName}-驗收`，再照 SessionStart 交界圖「驗收通過」那行收尾
-- **評估順手看到的項目**（報告有「順手看到的」才出現）→ 主對話逐項讀相關程式碼，回報修或不修與理由，然後等人決定；處理完再跳一次驗收選項
-- **有地方要改**（人寫哪裡不對）→ 照交界圖「驗收發現問題」那行處理。規格缺口不接受也選這個：走 `/srun:fix` 驗收修正改程式，並從 delta spec 刪掉那條
-- **還沒驗完，晚點再說** → 不做任何事，等人回來說
+完成報告是這一輪最後一則訊息，顯示完就結束，後面不接任何動作。srun 的 hook 看到上面留下的記號，會在報告顯示後刪掉 `.claude/debug/` 的殘留檔，並讀報告內容組出驗收題目與選項，交回主對話去問。
 
 ---
 
