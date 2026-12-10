@@ -74,6 +74,12 @@ Coder 預設 sonnet。本 skill 為決策已收斂的小改動，故 `/srun:feat
 2. **預期行為**：修好後應該怎樣
 3. **可能影響的檔案**：根據問題描述搜尋定位
 4. **場景判定**：獨立小功能／改動（場景 i），或進行中 change 的驗收修正（場景 ii——記下 change 名稱，供 Spec 影響判斷（Step 3）讀取該 change 的 artifacts）
+5. **做法檔判定**：這次符合下列哪幾種，都不符合就不交做法檔。判定結果決定 Coder 實作（Step 4）交哪幾份，符合不只一種就都交
+   - 修 bug：原本該對的行為現在不對
+   - 重構：行為不變，只改結構
+   - 效能：行為不變，要變快
+   - 新建：要設計新的資料結構或新的模組
+6. **診斷交過來的重現步驟或量法**：這次是唯讀調查之後進來的，把調查回報的重現步驟或量法原樣記下，交給 Coder 用同一組驗證；沒有經過調查就沒有這一項
 
 宣告：「srun:fix：{問題摘要}」
 
@@ -81,7 +87,7 @@ Coder 預設 sonnet。本 skill 為決策已收斂的小改動，故 `/srun:feat
 
 一律從所在分支開 `fix-<描述>`；場景 (ii) 已在該 change 的 `feat/` 分支上時沿用不另開。
 
-**記下起點**：分支就位後跑 `node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" start .claude/debug/fix-起點.json --new`（fix 沒有中斷接手，一律重記）。之後要「這次改了哪些檔」時，一律跑 `list .claude/debug/fix-起點.json --reported <路徑>...` 取得改動清單，`--reported` 接本 run 各輪 Coder 回報改過的檔案路徑。腳本的行為與結束碼見 `/srun:feat` 的開工作分支（Step 2.5）。
+**記下起點**：分支就位後跑 `node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" start .claude/debug/fix-起點.json --new`（fix 沒有中斷接手，一律重記）。上次 fix 留下的驗收頁一併刪：`rm -rf .claude/debug/fix-驗收`。之後要「這次改了哪些檔」時，一律跑 `list .claude/debug/fix-起點.json --reported <路徑>...` 取得改動清單，`--reported` 接本 run 各輪 Coder 回報改過的檔案路徑。腳本的行為與結束碼見 `/srun:feat` 的開工作分支（Step 2.5）。
 
 ### Step 3: Spec 影響判斷（spec-first，派發前）
 
@@ -108,7 +114,7 @@ Spec 改動先留在工作區，不單獨 commit——最後與 code 同一個 c
 
 ### Step 4: Coder 實作（含測試職責）
 
-依「Model 策略」判定 `{coderModel}`（首次派發預設 sonnet，安全敏感路徑升 opus）。派發前把 `${CLAUDE_SKILL_DIR}/../feat/references/` 下 `command-conventions.md` 與 `tester-conventions.md` 的**絕對路徑**分別代入 `{commandConventionsPath}` 與 `{testerConventionsPath}`。使用 Agent tool 派發 subagent（model: {coderModel}）。模板語法：`{變數}` 代入實際值；`{若...：}` 區塊成立留內文、不成立整段刪。
+依「Model 策略」判定 `{coderModel}`（首次派發預設 sonnet，安全敏感路徑升 opus）。派發前把 `${CLAUDE_SKILL_DIR}/../feat/references/` 下 `command-conventions.md` 與 `tester-conventions.md` 的**絕對路徑**分別代入 `{commandConventionsPath}` 與 `{testerConventionsPath}`。做法檔判定（Step 1）有符合的種類時，把 `${CLAUDE_SKILL_DIR}/../../playbooks/` 下對應的檔案（修 bug `bug-fix.md`／重構 `refactor.md`／效能 `performance.md`／新建 `new-structure.md`）的**絕對路徑**代入 `{playbookPath}`，不只一份就逐一列出；都不符合就沒有這個變數。使用 Agent tool 派發 subagent（model: {coderModel}）。模板語法：`{變數}` 代入實際值；`{若...：}` 區塊成立留內文、不成立整段刪。
 
 ```
 你是 Coder Agent，兼負本次修復的測試職責（本流程不派獨立 Tester）。
@@ -119,6 +125,9 @@ Spec 改動先留在工作區，不單獨 commit——最後與 code 同一個 c
 3. 讀取專案的 CLAUDE.md 了解專案慣例
 4. 讀完下方的問題描述與預期行為、知道這次要改什麼之後，看你 context 的 available-skills 有沒有用得上的知識型 skill（該 stack 的開發慣例、程式碼風格、測試框架用法等），有就用 Skill tool 載入；載入失敗（缺裝／改名）→ 略過該項繼續，不要停
 
+{若有做法檔：}
+5. Read 這類任務的做法：{playbookPath}（每一份都讀、照它做，各自的「回報」一節寫進輸出第 8 項；讀不到 → 停下回報）
+
 問題描述：
 {從對話擷取的問題描述}
 
@@ -128,6 +137,10 @@ Spec 改動先留在工作區，不單獨 commit——最後與 code 同一個 c
 {若 Spec 影響判斷（Step 3）有更新 spec：}
 驗收依據（spec 原文，權威版——實作與測試斷言以此為準）：
 {更新後的 spec 段落，含來源路徑}
+
+{若有診斷交過來的重現步驟或量法：}
+重現步驟／量法（調查時確認過，修完用同一組驗證）：
+{原樣貼上}
 
 可能相關的檔案：
 {列出定位到的檔案路徑}
@@ -145,6 +158,7 @@ Spec 改動先留在工作區，不單獨 commit——最後與 code 同一個 c
   - 改之前失敗過的測試，不用再做守則檔的反向驗證
   - 改之前寫不出來（要測的東西還不存在、要先改結構才測得到）→ 改完補寫，照守則檔做反向驗證
   - 撰寫與排除規則依守則檔，無法以真實 import／掛載驗證 → 列入「無法測試的模組清單」，不硬寫
+- 行為不變的改動（重構、效能）→ 不適用上面「先失敗」的要求：改之前先寫測試記下現有行為、跑一次確認通過，改完再跑仍通過，並照守則檔做反向驗證
 - 純視覺／樣式類改動 → 不寫新測試，輸出第 3 項寫明要看哪個畫面、預期長怎樣
 
 完成後、交回結果前自跑三項檢查：lint + typecheck + 相關測試（這次失敗的測試，加上改動檔對應的測試；不跑全部測試，全部測試由主對話跑；指令選用一律依 {commandConventionsPath}，測試執行節奏依守則檔；紅燈就地修復不計 retry，就地修不掉 → 停下回報）
@@ -152,12 +166,16 @@ Spec 改動先留在工作區，不單獨 commit——最後與 code 同一個 c
 輸出（第一行自報你實際使用的 model，格式：`Coder model: <id>`；缺這行視為報告不完整）：
 1. 修改的檔案路徑與變更摘要
 2. 修復邏輯的簡要說明（供 retry 時作為上下文參考）
-3. 測試檔路徑與測試結果；每個新測試寫明「改之前失敗過」或「改完補寫，已做反向驗證」（無新測試則說明原因，如「純樣式改動」）
+3. 測試檔路徑與測試結果；每個新測試寫明「改之前失敗過」「改完補寫，已做反向驗證」或「記下現有行為，改之前就通過，已做反向驗證」（無新測試則說明原因，如「純樣式改動」）
 4. 無法測試的模組清單（依守則檔格式；無則寫「無」）
 5. 規格缺口（必填）：依 guidelines 守則 1 回報 spec 沒交代、你自行拍板的商業規則，每條寫「spec 沒寫什麼、你選了什麼、code 位置」；確認沒有就寫「無」，不可省略
 6. 沒把握的註解（必填）：依 guidelines 守則 2 回報你寫了但沒把握的註解，每條寫「檔案:行號、註解原文、沒把握的原因」；確認沒有就寫「無」，不可省略
 7. 順手觀察（選填）：依 guidelines 規範回報路過看到的無關死碼／可疑處，一行一項；無則省略
+{若有做法檔：}
+8. 做法證據（必填）：照做法檔「回報」一節逐項寫；沒驗到的寫明原因，不可省略
 ```
+
+**做法證據的消費者（報告段）**：Coder 輸出第 8 項原樣寫進完成報告的證據段，不拆進「AI 自行裁決」或「規格缺口」；裡面寫明沒驗到、換了地方驗、結果不確定的項目，同時列進「要你親手驗的」。有交做法檔而 Coder 沒回第 8 項 → 視為報告不完整，退回補。
 
 **Coder 回報測試修不掉／交回結果後測試仍紅時**：進入 Retry 迴路（見下方）。
 
@@ -197,22 +215,37 @@ Spec 影響判斷（Step 3）已做過 spec-first 影響判斷；此處只做一
 
 ### Step 7: 報告結果
 
-顯示完成報告前，用一條指令跑改動清單並刪掉起點檔：`node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" list .claude/debug/fix-起點.json --reported <路徑>... && rm .claude/debug/fix-起點.json`。報告開頭的「改了 N 個檔案」取這次輸出的行數。
+**retro 記錄**：先看開關檔 `~/.claude/specrun-feedback/enabled` 在不在（`test -f`）。不在就跳過這整段：不載入 `srun:retro`，報告不出現「retro」節。在才載入 `srun:retro` skill，依其記錄模式把本次 run 的防錯規則開關（`guards` 七欄，分別是起跑 model 與理由、安全 review 有無觸發與判定、升級在哪裡開與升級後過沒過、修復複查 次數與 FAIL 數、停下問人時人的裁決、Coder／Reviewer 自報的 model id；`adversarialFirst` 在 fix 記 `null`）、事件與統計 append 進全域收件匣；報告的「retro」節照該 skill「從 feat／fix 呼叫」的回顯規則，只有歸檔提醒或記錄失敗時出現（開關表、事件表、條目格式、回顯與提醒以該 skill 為單一來源，此處不複製）。開關取值回頭看本 run 的實際派發參數與 gate 結果，不憑記憶；`usage` 欄跑該 skill 指定的統計腳本取得（傳整理需求與場景判定（Step 1）宣告的時間作 `--since`）。append 失敗不阻斷報告。
 
-顯示完成報告（格式見「輸出格式」）。報告只放要人看或要人決定的事：開頭一行講結果，其餘各段有內容才出現，沒有就整段省略、不寫「無」。各段的來源：
+**寫完整報告**：用 Write 把完整的完成報告寫到 `.claude/debug/fix-驗收/完成報告.md`（格式見「輸出格式」）。使用者驗收時看的就是這一份：難讀的段落由下一步的腳本排進驗收頁，對話只留摘要。開頭一行講結果，其餘各段有內容才出現，沒有就整段省略、不寫「無」。各段的來源：
 
 - **AI 自行裁決**：AI 自己下的、使用者知道後可能會要它改回來的判斷。照規範該做的事、做了沒差別的事不算。例如：
   - Spec 輕量複核（Step 6）發現 Coder 改超出範圍、自行補寫的 spec 段落
   - 安全 review 或複查看到、這次決定不修的問題
   - Coder 缺套件、沒寫測試的模組（寫出套件名，問要不要裝）
 - **規格缺口**：Spec 輕量複核（Step 6）寫進 spec 的條目，註明寫進哪個 spec。畫面上看不出差別的條目收成一行（寫法見「輸出格式」）
-- **要你親手驗的**：Coder 實作（Step 4）回報的無法測試清單的受影響頁面；純視覺修復要看的畫面與預期結果
+- **證據段**：有交做法檔就一定要有，使用者驗收時要看。Coder 輸出第 8 項，原樣列入；標題依做法檔而定（見「輸出格式」）
+- **要你親手驗的**：Coder 實作（Step 4）回報的無法測試清單的受影響頁面；純視覺修復要看的畫面與預期結果；做法證據裡沒驗到的項目
 - **沒把握的註解**：Coder 各輪回報的條目；後來修復時已刪掉的不列
 - **順手看到的**：Coder 回報的順手觀察，原樣列入。它是情報不是待辦，不觸發任何 retry 或派發
 
-一般修復輪的過程不列，只在開頭那行寫退回修過幾輪。報告後不跳選項：fix 的後續（繼續驗收、commit、回到 feat 的驗收）依情境不同，由人接著說。
+一般修復輪的過程不列，只在開頭那行寫退回修過幾輪。
 
-**retro 記錄**：先看開關檔 `~/.claude/specrun-feedback/enabled` 在不在（`test -f`）。不在就跳過這整段：不載入 `srun:retro`，報告不出現「retro」節。在才載入 `srun:retro` skill，依其記錄模式把本次 run 的防錯規則開關（`guards` 七欄，分別是起跑 model 與理由、安全 review 有無觸發與判定、升級在哪裡開與升級後過沒過、修復複查 次數與 FAIL 數、停下問人時人的裁決、Coder／Reviewer 自報的 model id；`adversarialFirst` 在 fix 記 `null`）、事件與統計 append 進全域收件匣；報告的「retro」節照該 skill「從 feat／fix 呼叫」的回顯規則，只有歸檔提醒或記錄失敗時出現（開關表、事件表、條目格式、回顯與提醒以該 skill 為單一來源，此處不複製）。開關取值回頭看本 run 的實際派發參數與 gate 結果，不憑記憶；`usage` 欄跑該 skill 指定的統計腳本取得（傳整理需求與場景判定（Step 1）宣告的時間作 `--since`）。append 失敗不阻斷報告。
+**產生驗收頁、顯示完成報告**：跑下面這一條。它把完整報告排成驗收頁、刪掉起點檔，印出來的就是要顯示在對話裡的完成報告。
+
+```
+node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" list .claude/debug/fix-起點.json --reported <路徑>... \
+  | node "${CLAUDE_SKILL_DIR}/../../scripts/evidence-page.mjs" build .claude/debug/fix-驗收 --title '{問題摘要}' \
+      --report .claude/debug/fix-驗收/完成報告.md --changed-from - \
+  && rm .claude/debug/fix-起點.json
+```
+
+- 報告裡的 `{N}` 由腳本換成改動清單的行數
+- 有規格缺口或有證據段時，腳本產生頁面，印出的報告只留結果、頁面位置、各類有幾項、順手看到的與 retro。兩者都沒有時不產生頁面，印出完整報告
+- 腳本失敗時，刪掉起點檔，把 `完成報告.md` 的內容直接顯示在對話
+
+把腳本印出來的內容原樣顯示，不增不減。報告後不跳選項：fix 的後續（繼續驗收、commit、回到 feat 的驗收）依情境不同，由人接著說。
+
 
 ---
 
@@ -231,6 +264,9 @@ Spec 影響判斷（Step 3）已做過 spec-first 影響判斷；此處只做一
 ```
 ## srun:fix 完成：{問題摘要}
 改了 {N} 個檔案，{測試結果}{，安全 review 通過}{，spec 更新 S 段（{哪幾段}）}{；中間退回修過 K 輪}。
+
+### {證據段標題}
+- {Coder 輸出第 8 項，原樣}
 
 ### AI 自行裁決（確認你同不同意）
 - {做了什麼判斷、依據或理由，一條一行}
@@ -258,8 +294,10 @@ Spec 影響判斷（Step 3）已做過 spec-first 影響判斷；此處只做一
 {依 `srun:retro`「從 feat／fix 呼叫」的回顯規則}
 ```
 
-- `{N}`：顯示報告前那次改動清單的行數（見報告結果（Step 7））
+- 這是寫進 `完成報告.md` 的完整版；對話裡顯示的是腳本印出來的內容（見報告結果（Step 7））
+- `{N}`：照字面寫 `{N}`，腳本換成改動清單的行數
 - `{測試結果}`：`新增 M 個測試全過（K 個改之前失敗過）`｜`純樣式，沒有新測試`。K 取自 Coder 輸出第 3 項；K 等於 M 時括號寫「都在改之前失敗過」
+- `{證據段標題}`：修 bug 寫「問題修好的證據」、重構寫「行為沒變的證據」、效能寫「改之前和改之後的數字」、新建寫「這次新建的結構」，交了不只一份就各寫一段。沒交做法檔時整段省略
 - `，安全 review 通過`：只在 `{securityReview}=true` 時出現
 - `，spec 更新 S 段`：Spec 影響判斷（Step 3）與 Spec 輕量複核（Step 6）實際改了 spec 才出現，括號內寫 spec 名與段落名
 - `；中間退回修過 K 輪`：K ＝本 run 測試與安全 review 退回的次數加總（定義見 Retry 迴路的共用檔），零輪整句省略

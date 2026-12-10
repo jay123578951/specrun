@@ -77,13 +77,14 @@ for (const name of readdirSync(debugDir).filter(f => f.endsWith(SUFFIX))) {
 
   const report = message.slice(at)
   const page = report.match(/^驗收頁[：:]\s*(.+)$/m)?.[1]?.trim()
-  const toVerify = bullets(report, '要你親手驗的')
+  // 有驗收頁時這一段搬進頁面，報告只留「等你看的：要你親手驗 N 項、…」那一行
+  const toVerify = bullets(report, '要你親手驗的') || Number(report.match(/^等你看的[：:].*?要你親手驗 (\d+) 項/m)?.[1] ?? 0)
   const noticed = bullets(report, '順手看到的')
 
   const question = [
     `${change} 的驗收結果是？`,
     page && `驗收頁：${page}`,
-    toVerify > 0 && `報告列了 ${toVerify} 項要你親手驗的。`,
+    toVerify > 0 && `有 ${toVerify} 項要你親手驗的${page ? '，列在驗收頁' : ''}。`,
   ].filter(Boolean).join('\n')
 
   const options = [

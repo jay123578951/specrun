@@ -387,14 +387,14 @@ const CHECKS = {
       const allowed = /^### (AI 自行裁決|規格缺口|既有失敗|要你親手驗的|沒把握的註解|順手看到的|retro)/
       const lines = report.text.split('\n')
       const extraHeadings = lines.filter(l => /^#{2,4} /.test(l) && !/^## srun:feat 完成/.test(l) && !allowed.test(l))
-      // 開頭那行到第一個段落標題之間：「驗收頁：」那一行，加上 1 到 3 行「做了什麼」
+      // 開頭那行到第一個段落標題之間：「驗收頁：」「等你看的：」這兩行，加上 1 到 3 行「做了什麼」
       // 報告到「---」或驗收問題為止：考場沒有 AskUserQuestion 時，驗收選項會接在報告後面寫成文字
       const reportEnd = lines.findIndex((l, i) => i > 0 && (/^-{3,}\s*$/.test(l) || /驗收結果|請.{0,6}驗收|驗收通過，跑收尾/.test(l)))
       if (reportEnd > 0)
         lines.splice(reportEnd)
       const firstSection = lines.findIndex((l, i) => i > 0 && /^#{2,4} /.test(l))
       const head = lines.slice(1, firstSection < 0 ? undefined : firstSection).map(l => l.trim()).filter(Boolean)
-      const done = head.slice(1).filter(l => !/^驗收頁[：:]/.test(l))
+      const done = head.slice(1).filter(l => !/^(驗收頁|等你看的)[：:]/.test(l))
       const fileLines = done.filter(l => /^[-*]\s*\**`?[\w./-]+\.\w+`?/.test(l))
       const problems = [
         ...extraHeadings.map(l => `多了段落「${short(l, 30)}」`),
@@ -407,7 +407,7 @@ const CHECKS = {
   },
   'start-file-removed': {
     title: '報告前刪掉起點檔',
-    rule: 'Step 7：顯示完成報告前跑 change-list.mjs finish，列出改動清單並刪掉起點檔',
+    rule: 'Step 7：產生驗收頁那一條指令的後半段跑 change-list.mjs finish，刪掉起點檔',
     run: ({ state }, c) => (state.startFileExists ? fail(`.claude/debug/${c.change}-起點.json 還在`) : pass('起點檔已刪')),
   },
   'debug-cleaned': {

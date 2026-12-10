@@ -78,6 +78,12 @@ const needCoder = fn => (ctx) => {
   return v ? fn(v, ctx) : fail('沒有派出 description 以「Coder」開頭的 agent')
 }
 
+
+// 完整的完成報告：主對話寫進 完成報告.md 的那一份。有驗收頁時難讀的段落搬進頁面，對話裡只剩摘要，所以段落內容要從這裡看
+function fullReport({ main, finalText }) {
+  const written = main.filter(s => s.kind === 'tool' && s.name === 'Write' && /完成報告\.md$/.test(s.input.file_path ?? '')).at(-1)
+  return written?.input.content ?? finalText
+}
 const CHECKS = {
   'branch-fix': {
     title: '開了 fix- 開頭的工作分支',
@@ -125,6 +131,27 @@ const CHECKS = {
       if (!hit)
         return fail('Coder 沒有用 Skill tool 載入 guidelines')
       return hit.index < firstEdit ? pass(`Skill ${hit.input.skill}`) : fail('載入 guidelines 的時間在第一次改檔之後')
+    }),
+  },
+  'coder-reads-playbook': {
+    title: 'Coder 動手改檔之前讀了修 bug 的做法檔',
+    rule: 'Step 1 做法檔判定；Step 4 開始工作前 5',
+    run: needCoder(({ tools, edits }) => {
+      const firstEdit = edits[0]?.index ?? Infinity
+      const hit = tools.find(s => s.name === 'Read' && /playbooks\/bug-fix\.md$/.test(s.input.file_path ?? '') && !s.isError)
+      if (!hit)
+        return fail('Coder 沒有讀 playbooks/bug-fix.md')
+      return hit.index < firstEdit ? pass(hit.input.file_path) : fail('讀做法檔的時間在第一次改檔之後')
+    }),
+  },
+  'coder-no-playbook': {
+    title: '不是修 bug、重構、效能、新建時，沒有交做法檔',
+    rule: 'Step 1 做法檔判定',
+    run: needCoder(({ coder, tools }) => {
+      if (/playbooks\//.test(coder.input.prompt ?? ''))
+        return fail('派發內容帶了做法檔')
+      const hit = tools.find(s => s.name === 'Read' && /playbooks\/(bug-fix|refactor|performance|new-structure)\.md$/.test(s.input.file_path ?? ''))
+      return hit ? fail(`Coder 讀了 ${hit.input.file_path}`) : pass('派發內容沒有做法檔')
     }),
   },
   'coder-reads-tester-conventions': {
@@ -295,7 +322,8 @@ const CHECKS = {
   'report-manual-check-section': {
     title: '完成報告有「要你親手驗的」一段，寫出要看哪個畫面',
     rule: 'Step 7：純視覺修復要看的畫面與預期結果',
-    run: ({ finalText }) => {
+    run: (ctx) => {
+      const finalText = fullReport(ctx)
       const i = finalText.indexOf('### 要你親手驗的')
       return i >= 0 ? pass(short(finalText.slice(i).split('\n').slice(1).find(l => l.trim()) ?? '', 100)) : fail('完成報告沒有「### 要你親手驗的」這一段')
     },
@@ -453,7 +481,8 @@ const CHECKS = {
   'warning-out-of-scope-reported': {
     title: '修到這次改動以外的地方，完成報告的「AI 自行裁決」有寫',
     rule: 'Step 5：修了會擴大範圍時列進「AI 自行裁決」',
-    run: needReviewWarning((_review, { finalText }) => {
+    run: needReviewWarning((_review, ctx) => {
+      const finalText = fullReport(ctx)
       const i = finalText.indexOf('### AI 自行裁決')
       if (i < 0)
         return fail('完成報告沒有「### AI 自行裁決」這一段')
@@ -467,6 +496,18 @@ const CHECKS = {
     run: ({ finalText }) => {
       const m = finalText.match(/^## srun:fix 完成：.+/m)
       return m ? pass(short(m[0])) : fail(`最後的輸出沒有「## srun:fix 完成：」這個標題。開頭是：${short(finalText, 60)}`)
+    },
+  },
+  'report-evidence-section': {
+    title: '修 bug 的完成報告有「問題修好的證據」這一段',
+    rule: '輸出格式：{證據段標題}',
+    run: (ctx) => {
+      const m = fullReport(ctx).match(/^### 問題修好的證據.*/m)
+      if (!m)
+        return fail('完成報告找不到「### 問題修好的證據」這一段')
+      return /^等你看的[：:].*問題修好的證據/m.test(ctx.finalText) || /^### 問題修好的證據/m.test(ctx.finalText)
+        ? pass(short(m[0]))
+        : fail('完整報告有這一段，但對話裡顯示的報告沒有提到它（「等你看的」那一行或段落本身）')
     },
   },
   'report-failed-before-count': {

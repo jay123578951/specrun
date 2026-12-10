@@ -18,18 +18,24 @@
 //     記一筆要人親手驗的事，頁面會印在那一項的區塊裡。build 的 --human 列到的編號都要先記這一筆。
 //   node evidence-page.mjs build <資料夾> --title <change 名>
 //        [--tasks <tasks.md> --items 4.1,4.2,...] [--human 4.6,...] [--changed-from <檔案|->]
+//        [--report <完整的完成報告.md>]
 //     產生 <資料夾>/index.html，印出路徑與各狀態的項目數。
 //     --items  列為驗收項目的 task 編號
 //     --human  其中有事要人親手驗的編號，每個都要先用 human 記過要驗什麼與原因：
 //              有證據又在 --human ＝部分要人驗；沒有證據只在 --human ＝整項要人驗
 //     --changed-from  這次改動的檔案清單，一行一檔，可直接接 change-list.mjs list 的輸出；
 //                     給了才檢查截圖有沒有比最後一次改程式還早（測試檔不算）
+//     --report  完整的完成報告（srun:feat／srun:fix「輸出格式」的那一份）。給了這個，腳本印出來的就是要顯示在對話裡的完成報告：
+//               有規格缺口、有做法證據段、或有驗收項目與截圖時產生頁面，把等人決定的（AI 自行裁決、規格缺口、沒把握的註解）、
+//               要你親手驗的、做法證據段、既有失敗排進頁面，對話只留結果、做了什麼、頁面位置、各類有幾項、順手看到的、retro；
+//               三者都沒有時不產生頁面，原樣印出完整報告。報告裡的 {N} 會換成 --changed-from 的行數。
+//               沒給但 <資料夾>/完成報告.md 存在時，頁面照樣放它的內容，輸出維持路徑與項目數兩行（單獨更新頁面時用）。
 //     同一個項目的紀錄，身分相同的截圖、指令相同的結果、要人驗的事，各取最後一筆，重驗後再記一次就會取代舊的。
 //     不同身分的截圖都留下，頁面照身分分組。
 //     有項目沒有證據也沒標進 --human、標進 --human 卻沒記原因、有截圖卻沒記環境、圖檔不在、截圖過期：
 //     列出每一條該怎麼補，以結束碼 1 結束，不產生頁面。
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 
 const USAGE = '用法：evidence-page.mjs shot|cmd|env|human|build <資料夾> …（細節見檔頭）'
@@ -41,7 +47,7 @@ if (!['shot', 'cmd', 'env', 'human', 'build'].includes(cmd) || !dirArg) {
 
 const dir = resolve(dirArg)
 const LOG = join(dir, '紀錄.jsonl')
-const VALUE_FLAGS = ['--items', '--role', '--cmd', '--result', '--check', '--why', '--url', '--title', '--tasks', '--human', '--changed-from']
+const VALUE_FLAGS = ['--items', '--role', '--cmd', '--result', '--check', '--why', '--url', '--title', '--tasks', '--human', '--changed-from', '--report']
 const SHOT_FLAGS = ['--path', '--state']
 const opts = {}
 const shotArgs = []
@@ -179,6 +185,7 @@ const used = [...new Set(listed.flatMap(evidenceOf)), ...byScreen.values()]
 // 截圖要比最後一次改程式晚；測試檔改了不影響畫面，不算
 const isTest = p => /(^|\/)(tests?|__tests__|e2e)\//i.test(p) || /\.(test|spec)\.[^./]+$/.test(p)
 let newest = null
+let changedCount = null
 if (opts['changed-from'] !== undefined) {
   let root = process.cwd()
   try {
@@ -186,6 +193,7 @@ if (opts['changed-from'] !== undefined) {
   }
   catch {}
   const text = readFileSync(opts['changed-from'] === '-' ? 0 : opts['changed-from'], 'utf8')
+  changedCount = text.split('\n').filter(l => l.trim()).length
   for (const line of text.split('\n')) {
     const p = line.split('\t').pop().trim()
     if (!p || isTest(p)) continue
@@ -205,13 +213,167 @@ for (const r of used) {
 }
 if (!env && used.some(r => r.shots)) problems.push("有截圖但沒記網址。用 env 記一筆：--url '<驗證時 app 的網址>'")
 if (problems.length) fail('驗收頁沒有產生，先補齊：', ...problems.map(p => `- ${p}`))
-if (!listed.length && !used.length) {
-  console.log('沒有證據可放，未產生驗收頁')
+
+// ---- 完成報告：拆成各段，決定哪些進頁面、哪些留在對話 ----
+const REPORT_FILE = join(dir, '完成報告.md')
+const reportPath = opts.report ?? (existsSync(REPORT_FILE) ? REPORT_FILE : null)
+const KIND = [[/^AI 自行裁決/, 'rule'], [/^規格缺口/, 'gap'], [/^沒把握的註解/, 'note'], [/^既有失敗/, 'ref'], [/^要你親手驗的/, 'verify'], [/^順手看到的/, 'noticed'], [/^retro/i, 'retro']]
+function parseReport(text) {
+  const lines = text.replace(/\r/g, '').split('\n')
+  const h = lines.findIndex(l => /^## srun:\w+ 完成/.test(l))
+  if (h < 0) fail('完成報告要有「## srun:feat 完成：…」或「## srun:fix 完成：…」那一行')
+  const body = lines.slice(h + 1)
+  const first = body.findIndex(l => /^### /.test(l))
+  const pre = (first < 0 ? body : body.slice(0, first)).filter(l => !/^(驗收頁|等你看的)[：:]/.test(l))
+  const ri = pre.findIndex(l => l.trim())
+  const sections = []
+  for (const l of first < 0 ? [] : body.slice(first)) {
+    if (/^### /.test(l)) sections.push({ heading: l.slice(4).trim(), lines: [] })
+    else sections.at(-1).lines.push(l)
+  }
+  for (const s of sections) {
+    s.kind = KIND.find(([re]) => re.test(s.heading))?.[1] ?? 'proof'
+    s.text = s.lines.join('\n').trim()
+  }
+  return {
+    full: lines.slice(h).join('\n').trim(),
+    head: lines[h],
+    result: ri < 0 ? '' : pre[ri],
+    done: ri < 0 ? '' : pre.slice(ri + 1).join('\n').trim(),
+    sections: sections.filter(s => s.text),
+  }
+}
+let rep = null
+if (reportPath) {
+  if (!existsSync(reportPath)) fail(`找不到完成報告：${reportPath}`)
+  const raw = readFileSync(reportPath, 'utf8')
+  rep = parseReport(changedCount === null ? raw : raw.replace(/\{N\}/g, String(changedCount)))
+}
+const sec = kind => rep?.sections.filter(s => s.kind === kind) ?? []
+
+// 條列：頂格的「- 」是一條，縮排的行接在上一條；其餘的行另外收
+function bulletItems(text) {
+  const items = []
+  const rest = []
+  for (const l of text.split('\n')) {
+    if (/^[-*] /.test(l)) items.push(l.slice(2).trim())
+    else if (items.length && /^\s+\S/.test(l)) items[items.length - 1] += `\n${l.trim()}`
+    else if (l.trim()) rest.push(l)
+  }
+  return { items, rest: rest.join('\n') }
+}
+// 規格缺口：表格每列一條（feat），或「a｜b｜c」的條列一條（fix）
+const GAP_LABELS = ['spec 沒寫什麼', 'AI 選了什麼', '畫面上看到什麼', '位置', '寫進哪個 spec']
+function gapItems(text) {
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+  const rows = text.split('\n').filter(l => /^\s*\|/.test(l)).map(cells)
+  const other = text.split('\n').filter(l => !/^\s*\|/.test(l)).join('\n')
+  const items = []
+  if (rows.length >= 2 && rows[1].every(c => /^:?-+:?$/.test(c))) {
+    const [header, , ...data] = rows
+    for (const row of data) {
+      const fields = header.map((label, i) => [label, row[i] ?? '']).filter(([label, v]) => label !== '#' && v)
+      const req = fields.find(([label]) => /requirement/i.test(label))
+      items.push({ src: req?.[1], fields: fields.filter(f => f !== req) })
+    }
+  }
+  const { items: bullets, rest } = bulletItems(other)
+  for (const b of bullets) {
+    const parts = b.split(/[｜|]/).map(c => c.trim())
+    items.push(parts.length > 1 ? { fields: parts.map((v, i) => [GAP_LABELS[i] ?? '', v]) } : { text: b })
+  }
+  return { items, rest }
+}
+const rules = sec('rule').flatMap(s => bulletItems(s.text).items)
+const gaps = sec('gap').map(s => gapItems(s.text))
+const gapList = gaps.flatMap(g => g.items)
+const notes = sec('note').flatMap(s => bulletItems(s.text).items)
+const verify = sec('verify').flatMap(s => bulletItems(s.text).items)
+const proofs = sec('proof')
+const refs = sec('ref')
+const decideCount = rules.length + gapList.length + notes.length
+// 規格缺口只有「另有 N 條畫面上看不出差別」那一行時，沒有逐條的項目，但照樣要給人看
+const gapRest = gaps.map(g => g.rest).filter(Boolean)
+
+const hasPage = listed.length || used.length || gapList.length || gapRest.length || proofs.length
+if (!hasPage) {
+  if (opts.report) {
+    console.log(rep.full)
+    if (resolve(opts.report) === REPORT_FILE) {
+      rmSync(REPORT_FILE, { force: true })
+      try {
+        rmdirSync(dir)
+      }
+      catch {}
+    }
+  }
+  else console.log('沒有證據可放，未產生驗收頁')
   process.exit(0)
 }
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const rich = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>')
+const inline = s => rich(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+const lined = s => s.split('\n').map(inline).join('<br>')
+// 報告內文的排版：標題、條列（兩層）、表格、程式碼區塊、段落
+function md(text) {
+  const out = []
+  const lines = text.split('\n')
+  const bullet = l => l.match(/^(\s*)(?:[-*·•]|\d+[.、)])\s+(.*)$/)
+  const isRow = l => /^\s*\|.*\|\s*$/.test(l)
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+  let i = 0
+  while (i < lines.length) {
+    const l = lines[i]
+    if (!l.trim()) {
+      i++
+      continue
+    }
+    if (/^```/.test(l.trim())) {
+      const buf = []
+      for (i++; i < lines.length && !/^```/.test(lines[i].trim()); i++) buf.push(lines[i])
+      i++
+      out.push(`<pre>${esc(buf.join('\n'))}</pre>`)
+      continue
+    }
+    const hm = l.match(/^#{4,6}\s+(.*)$/) ?? l.match(/^\*\*([^*]+)\*\*[：:]?$/)
+    if (hm) {
+      out.push(`<h3>${inline(hm[1])}</h3>`)
+      i++
+      continue
+    }
+    if (isRow(l)) {
+      const rows = []
+      for (; i < lines.length && isRow(lines[i]); i++) rows.push(cells(lines[i]))
+      const hasHead = rows.length > 1 && rows[1].every(c => /^:?-+:?$/.test(c))
+      const bodyRows = hasHead ? rows.slice(2) : rows
+      const tr = (r, tag) => `<tr>${r.map((c, k) => `<${k === 0 ? 'th' : tag}>${inline(c)}</${k === 0 ? 'th' : tag}>`).join('')}</tr>`
+      out.push(`<table class="rule">${hasHead ? `<thead>${tr(rows[0], 'th')}</thead>` : ''}<tbody>${bodyRows.map(r => tr(r, 'td')).join('')}</tbody></table>`)
+      continue
+    }
+    if (bullet(l)) {
+      const base = bullet(l)[1].length
+      const items = []
+      for (; i < lines.length && lines[i].trim(); i++) {
+        const b = bullet(lines[i])
+        if (b && b[1].length <= base) items.push({ text: b[2], sub: [] })
+        else if (b) items.at(-1).sub.push(b[2])
+        else if (/^\s+\S/.test(lines[i])) {
+          const last = items.at(-1)
+          if (last.sub.length) last.sub[last.sub.length - 1] += `\n${lines[i].trim()}`
+          else last.text += `\n${lines[i].trim()}`
+        }
+        else break
+      }
+      out.push(`<ul>${items.map(it => `<li>${lined(it.text)}${it.sub.length ? `<ul>${it.sub.map(x => `<li>${lined(x)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>`)
+      continue
+    }
+    const para = []
+    for (; i < lines.length && lines[i].trim() && !bullet(lines[i]) && !isRow(lines[i]) && !/^```/.test(lines[i].trim()) && !/^#{4,6}\s/.test(lines[i]); i++) para.push(lines[i].trim())
+    out.push(`<p>${para.map(inline).join('<br>')}</p>`)
+  }
+  return out.join('\n')
+}
 const pad = n => String(n).padStart(2, '0')
 const stamp = (d) => {
   const t = new Date(d)
@@ -266,13 +428,39 @@ const envHtml = env
 </section>`
   : ''
 
+// 完成報告搬進頁面的各段
+const askItem = (label, n, src, body) => `<div class="ask-item"><h4><span class="num">${label} ${n}</span>${src ? `<span class="src">${rich(src)}</span>` : ''}</h4>${body}</div>`
+const group = (name, n, hint, body, show = n) => show ? `<div class="group"><h3>${name}${n ? ` ${n} 條` : ''}</h3><p class="hint">${hint}</p>${body}</div>` : ''
+const doneHtml = rep?.done ? `<section>\n<h2>做了什麼</h2>\n${md(rep.done)}\n</section>` : ''
+const decideHtml = decideCount || gapRest.length
+  ? `<section>
+<h2>等你決定${decideCount ? `<span>${decideCount} 條</span>` : ''}</h2>
+<p class="hint">回到對話裡講編號就可以，例如「缺口 1 不接受」。</p>
+${group('AI 自行裁決', rules.length, 'AI 自己下的判斷。不同意就告訴我，我改回來。', rules.map((t, k) => askItem('裁決', k + 1, '', `<p>${lined(t)}</p>`)).join('\n'))}
+${group('規格缺口', gapList.length, 'spec 沒寫、AI 替你決定的規則，已經寫進規格。不接受的告訴我，我改程式並從規格刪掉。', `${gapList.map((g, k) => askItem('缺口', k + 1, g.src, g.fields ? `<dl>${g.fields.map(([label, v]) => `<dt>${esc(label)}</dt><dd>${inline(v)}</dd>`).join('')}</dl>` : `<p>${lined(g.text)}</p>`)).join('\n')}${gapRest.map(r => `<div class="rest">${md(r)}</div>`).join('')}`, gapList.length || gapRest.length)}
+${group('沒把握的註解', notes.length, 'Coder 寫了但沒把握的註解。不要的告訴我，我刪掉。', notes.map((t, k) => askItem('註解', k + 1, '', `<p>${lined(t)}</p>`)).join('\n'))}
+</section>`
+  : ''
+const verifyHtml = verify.length
+  ? `<section>\n<h2><i class="todo"></i>要你親手驗的<span>${verify.length} 項</span></h2>\n<ul>${verify.map(t => `<li>${lined(t)}</li>`).join('')}</ul>\n</section>`
+  : ''
+const stripNote = h => h.replace(/[（(].*$/, '').trim()
+const proofHtml = proofs.map(s => `<section class="proof">\n<h2>${esc(s.heading)}</h2>\n${md(s.text)}\n</section>`).join('\n')
+const refHtml = refs.length
+  ? `<h2 class="more">參考（不用回覆）</h2>\n${refs.map(s => `<section class="ref">\n<h3>${esc(stripNote(s.heading))}</h3>\n${md(s.text)}\n</section>`).join('\n')}`
+  : ''
+const itemsTitle = (listed.length || verify.length) && rep ? `<h2 class="more">驗收項目</h2>` : ''
+
 const present = Object.keys(STATE).filter(k => tally[k])
 const count = listed.length
   ? `${listed.length} 項驗收：${present.map(k => `${STATE[k].mark} ${tally[k]}`).join('、')}`
-  : `改到的畫面 ${byScreen.size} 個`
-const legend = listed.length
-  ? `<p class="legend">${present.map(k => `<span><i class="${k}"></i>${STATE[k].text} ${tally[k]}</span>`).join('')}</p>`
-  : ''
+  : byScreen.size ? `改到的畫面 ${byScreen.size} 個` : decideCount ? `等你決定 ${decideCount} 條` : ''
+const legendParts = [
+  decideCount ? `<span><b class="num">等你決定 ${decideCount}</b></span>` : '',
+  verify.length ? `<span><i class="todo"></i>要你親手驗 ${verify.length}</span>` : '',
+  ...(listed.length ? present.map(k => `<span><i class="${k}"></i>${STATE[k].text} ${tally[k]}</span>`) : []),
+].filter(Boolean)
+const legend = legendParts.length ? `<p class="legend">${legendParts.join('')}</p>` : ''
 const footer = listed.length ? `<footer>tasks 共 ${taskTotal} 項，其中 ${listed.length} 項列為驗收項目</footer>` : ''
 
 const html = `<!doctype html>
@@ -321,19 +509,67 @@ figcaption span { color: var(--fg); }
 time { font-variant-numeric: tabular-nums; }
 header time { margin-left: 10px; }
 footer { margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+ul { margin: 10px 0 0; padding-left: 1.3em; }
+li + li { margin-top: 4px; }
+section > p { margin: 10px 0 0; }
+.hint { margin: 2px 0 0; color: var(--dim); font-size: 14px; }
+.group { margin-top: 22px; }
+.group + .group { margin-top: 28px; }
+.ask-item { padding: 14px 0 0; }
+.ask-item + .ask-item { margin-top: 14px; border-top: 1px dashed var(--line); }
+.ask-item h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 500; }
+.ask-item p { margin: 8px 0 0; }
+.ask-item dl { margin-top: 8px; }
+.ask-item .src { color: var(--dim); font-size: 13px; font-weight: 400; }
+.num { flex: none; padding: 0 8px; border: 1.5px solid var(--warn); border-radius: 6px; color: var(--warn); font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+.legend .num { font-size: 13px; }
+.rest { margin-top: 14px; color: var(--dim); }
+.ref { color: var(--dim); }
+table.rule { display: block; max-width: 100%; overflow-x: auto; margin: 10px 0 6px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+table.rule th, table.rule td { padding: 5px 14px; border: 1px solid var(--line); text-align: center; white-space: nowrap; }
+table.rule th { background: var(--soft); font-weight: 600; }
+table.rule tbody th { text-align: left; }
+pre { margin: 10px 0 0; padding: 10px 14px; border-radius: 6px; background: var(--soft); font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; }
 </style>
 <header>
 <h1>${esc(title)}</h1>
-<p>${listed.length ? `${listed.length} 項驗收` : count}<time>${stamp(new Date())} 產生</time></p>
+<p>${listed.length ? `${listed.length} 項驗收` : count || '驗收頁'}<time>${stamp(new Date())} 產生</time></p>
 ${legend}
 </header>
+${doneHtml}
+${decideHtml}
+${itemsTitle}
 ${envHtml}
+${verifyHtml}
 ${groupHtml}
 ${screenHtml}
+${proofHtml}
+${refHtml}
 ${footer}
 </html>
 `
 const out = join(dir, 'index.html')
+mkdirSync(dir, { recursive: true })
 writeFileSync(out, html)
-console.log(out)
-console.log(count)
+if (opts.report) {
+  // 對話裡顯示的完成報告：結果、做了什麼、頁面位置、各類有幾項，加上順手看到的與 retro
+  const waiting = [
+    verify.length && `要你親手驗 ${verify.length} 項`,
+    rules.length && `裁決 ${rules.length} 條`,
+    gapList.length ? `缺口 ${gapList.length} 條` : gapRest.length && '規格缺口（畫面上看不出差別的）',
+    notes.length && `註解 ${notes.length} 條`,
+    ...proofs.map(s => stripNote(s.heading)),
+    refs.length && '既有失敗',
+  ].filter(Boolean)
+  const keep = [...sec('noticed'), ...sec('retro')].map(s => `### ${s.heading}\n${s.text}`)
+  console.log([
+    `${rep.head}\n${rep.result}\n驗收頁：${out}${count ? `（${count}）` : ''}`,
+    rep.done,
+    waiting.length && `等你看的：${waiting.join('、')}`,
+    ...keep,
+  ].filter(Boolean).join('\n\n'))
+}
+else {
+  console.log(out)
+  console.log(count)
+}
