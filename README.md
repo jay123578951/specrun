@@ -4,8 +4,6 @@
 
 specrun 是 Claude Code 的 plugin，讓 AI 照規格開發。你用平常的話說想做什麼，它先帶你把需求談成一份規格和任務清單，還沒定的細節會先問你，不讓 AI 自己猜。規格定了之後，一個指令就派出不同的 agent 寫 code、測試、審查，每一關都拿這份規格當依據，沒過的自動退回去修。該由你決定的事，流程會停下來問你。跑完給你一份報告。等你決定的事、要你親手驗的項目，會整理成一頁本機的驗收頁，由你驗收。
 
-流程本身不挑技術棧。各技術棧的知識型 skill 另外選裝，沒裝也能跑。
-
 ## 怎麼運作
 
 下面兩張圖是概觀。每一關照什麼順序做哪些事，見 [roles.md](roles.md)。每一關的判準與理由，見 [pipeline.md](pipeline.md)。
@@ -81,9 +79,6 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 /plugin install srun-stack-vue@specrun       # Vue / Nuxt 專案
 /plugin install srun-stack-dotnet@specrun    # .NET / ASP.NET Core 專案
 ```
-
-- 你的技術棧不在上面？只裝 `srun` 就能用，agent 會照專案 `CLAUDE.md` 的慣例動手
-- `srun-common` 會跟著 stack pack 自動裝好，不用自己裝
 
 ### 3. 確認裝好
 
