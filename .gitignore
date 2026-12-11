@@ -22,3 +22,6 @@ srun/skills/*/evals/results/
 
 # kit repo 文件只放本機（決策紀錄、簡報、考卷、評測）
 /docs/
+
+# claude plugin eval 的結果（知識型 skill 的考題）
+knowledge/*/evals/results/
