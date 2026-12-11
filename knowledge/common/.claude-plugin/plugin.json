@@ -1,0 +1,16 @@
+{
+  "name": "srun-common",
+  "version": "1.0.0",
+  "description": "srun 的通用知識包 — 不綁技術棧的兩件知識型 skills:介面與無障礙檢查(web-design-guidelines)、安全檢查(security-review),各 stack pack 共用",
+  "author": {
+    "name": "jay123578951"
+  },
+  "homepage": "https://github.com/jay123578951/specrun",
+  "repository": "https://github.com/jay123578951/specrun",
+  "license": "MIT",
+  "keywords": [
+    "accessibility",
+    "security",
+    "stack-pack"
+  ]
+}

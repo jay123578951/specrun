@@ -1,0 +1,22 @@
+{
+  "name": "srun-stack-vue",
+  "version": "2.0.0",
+  "description": "srun 的 Vue/Nuxt stack pack — vue-best-practices、vue-testing-best-practices、nuxt 三件知識型 skills,並依賴 srun-common",
+  "author": {
+    "name": "jay123578951"
+  },
+  "homepage": "https://github.com/jay123578951/specrun",
+  "repository": "https://github.com/jay123578951/specrun",
+  "license": "MIT",
+  "keywords": [
+    "vue",
+    "nuxt",
+    "stack-pack"
+  ],
+  "dependencies": [
+    {
+      "name": "srun-common",
+      "marketplace": "specrun"
+    }
+  ]
+}

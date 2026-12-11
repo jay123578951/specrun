@@ -7,7 +7,9 @@
     "description": "Spec-Driven Development pipeline skills for Claude Code (stack-agnostic 核心 + 選裝 stack pack)",
     "version": "0.45.0"
   },
-  "allowCrossMarketplaceDependenciesOn": ["antfu-skills", "dotnet-agent-skills"],
+  "allowCrossMarketplaceDependenciesOn": [
+    "dotnet-agent-skills"
+  ],
   "plugins": [
     {
       "name": "srun",
@@ -16,34 +18,34 @@
       "author": {
         "name": "jay123578951"
       },
-      "source": "./plugins/srun"
+      "source": "./srun"
+    },
+    {
+      "name": "srun-common",
+      "description": "srun 的通用知識包 — 不綁技術棧的兩件知識型 skills:介面與無障礙檢查(web-design-guidelines)、安全檢查(security-review),各 stack pack 共用",
+      "version": "1.0.0",
+      "author": {
+        "name": "jay123578951"
+      },
+      "source": "./knowledge/common"
     },
     {
       "name": "srun-stack-vue",
-      "description": "srun 的 Vue/Nuxt stack pack — 零內容薄 plugin，依賴 antfu-skills 的 vue-stack 與 web-common，一次拉齊 Vue 生態知識型 skills",
-      "version": "1.0.0",
+      "description": "srun 的 Vue/Nuxt stack pack — vue-best-practices、vue-testing-best-practices、nuxt 三件知識型 skills,並依賴 srun-common",
+      "version": "2.0.0",
       "author": {
         "name": "jay123578951"
       },
-      "source": "./plugins/srun-stack-vue"
-    },
-    {
-      "name": "backend-common",
-      "description": "srun 的後端語言中立知識包 — API 設計、DB 遷移、部署、容器化、安全檢查與 Postgres/MySQL/Redis 模式(vendor 自 ECC,MIT),各後端 stack pack 共用",
-      "version": "1.0.0",
-      "author": {
-        "name": "jay123578951"
-      },
-      "source": "./plugins/backend-common"
+      "source": "./knowledge/vue"
     },
     {
       "name": "srun-stack-dotnet",
-      "description": "srun 的 .NET stack pack — 依賴官方 dotnet-agent-skills(aspnetcore/data)與 backend-common,vendor dotnet-patterns/csharp-testing/efcore-patterns/testcontainers/database-performance 五件知識型 skills",
-      "version": "1.0.0",
+      "description": "srun 的 .NET stack pack — efcore-patterns、csharp-testing 兩件知識型 skills,並依賴 srun-common 與官方 dotnet-agent-skills(aspnetcore/data)",
+      "version": "2.0.0",
       "author": {
         "name": "jay123578951"
       },
-      "source": "./plugins/srun-stack-dotnet"
+      "source": "./knowledge/dotnet"
     }
   ]
 }
