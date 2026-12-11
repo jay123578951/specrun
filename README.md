@@ -2,11 +2,15 @@
 
 ## 這是什麼
 
-specrun 是 Claude Code 的 plugin，讓 AI 照規格開發。你用平常的話說想做什麼，它先帶你把需求談成一份規格和任務清單，還沒定的細節會先問你，不讓 AI 自己猜。規格定了之後，一個指令就派出不同的 agent 寫 code、測試、審查，每一關都拿這份規格當依據，沒過的自動退回去修。該由你決定的事，流程會停下來問你。跑完給你一份報告，由你驗收。
+specrun 是 Claude Code 的 plugin，讓 AI 照規格開發。你用平常的話說想做什麼，它先帶你把需求談成一份規格和任務清單，還沒定的細節會先問你，不讓 AI 自己猜。規格定了之後，一個指令就派出不同的 agent 寫 code、測試、審查，每一關都拿這份規格當依據，沒過的自動退回去修。該由你決定的事，流程會停下來問你。跑完給你一份報告。等你決定的事、要你親手驗的項目，會整理成一頁本機的驗收頁，由你驗收。
 
 流程本身不挑技術棧。各技術棧的知識型 skill 另外選裝，沒裝也能跑。
 
-## 入口引導
+## 怎麼運作
+
+下面兩張圖是概觀。每一關照什麼順序做哪些事，見 [roles.md](roles.md)。每一關的判準與理由，見 [pipeline.md](pipeline.md)。
+
+### 入口引導
 
 **最需要流程的時機，恰是你腦中沒有「輸入指令」意識的時刻。**
 
@@ -23,7 +27,7 @@ flowchart TD
 >
 > 有好幾題要問你時，一次只談一題：先講這題的建議和理由，等你回答再問下一題。
 
-## 核心流程
+### 核心流程
 
 ```mermaid
 flowchart LR
@@ -40,8 +44,6 @@ flowchart LR
 ```
 
 > 每個角色都是獨立 subagent。失敗會自動退回上一關修，修好再往下走。每過一關，主對話會在對話寫一行這關的結果和下一關。派出 agent 後，再用兩行白話講現在做到哪、還剩哪幾關。tasks.md 裡「驗證畫面」「檢查完整性」這類 task 不會丟給 Coder 自己驗自己，等對應關卡過了自動幫你打勾。
->
-> 每一關照什麼順序做哪些事，見 [roles.md](roles.md)。每一關的判準與理由，見 [pipeline.md](pipeline.md)。
 
 ## 開始使用
 
@@ -104,6 +106,30 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 /openspec-propose dark-mode    # 產出規格與任務清單
 /srun:feat dark-mode           # Coder → Tester → Reviewer → 全部測試 → 操作流程驗證
 ```
+
+## 做法檔
+
+同一種情況每次都照同一套做法。情況成立時，specrun 會先讀對應的那一份再動手，不用你下指令。檔案在 [`srun/playbooks/`](srun/playbooks)。
+
+### 討論和調查時 主對話讀
+
+| 做法檔 | 什麼時候讀 |
+| --- | --- |
+| [diagnose](srun/playbooks/diagnose.md) | 東西壞了或太慢，要查原因時。只查不改，查完回報就停 |
+| [ui-discussion](srun/playbooks/ui-discussion.md) | 談到畫面長相、版面、操作方式時 |
+| [architecture-discussion](srun/playbooks/architecture-discussion.md) | 談到架構或選技術時 |
+| [prototype](srun/playbooks/prototype.md) | 你要看做出來的版本，或要動手驗證一個技術問題時 |
+
+### 寫 code 時 Coder 讀
+
+`feat`、`fix` 派 Coder 前判斷這次屬於哪幾種，符合的都交給 Coder。Coder 要照做法檔回報證據，證據會列在驗收頁。
+
+| 做法檔 | 什麼時候讀 | 驗收頁上的證據 |
+| --- | --- | --- |
+| [bug-fix](srun/playbooks/bug-fix.md) | 修 bug。只有 `fix` 會交這一份 | 問題修好的證據 |
+| [refactor](srun/playbooks/refactor.md) | 重構：行為不變，只改結構 | 行為沒變的證據 |
+| [performance](srun/playbooks/performance.md) | 效能：行為不變，要變快 | 改之前和改之後的數字 |
+| [new-structure](srun/playbooks/new-structure.md) | 新建：要設計新的資料結構或新的模組 | 這次新建的結構 |
 
 ## Skills
 
