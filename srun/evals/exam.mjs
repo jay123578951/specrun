@@ -267,18 +267,22 @@ export async function runExam({ dir, grade, startFile, timeoutMinutes = 40 }) {
       costUsd = JSON.parse(last).total_cost_usd ?? null
     }
     catch {}
+    // Claude Code 會自己更新，挑 skill 與派 agent 的行為跟著變：隔一段時間重跑的成績要對得上當時的版本
     let model = null
+    let claudeCodeVersion = null
     try {
-      model = JSON.parse(readFileSync(join(out, 'main.jsonl'), 'utf8').split('\n').find(l => l.includes('"subtype":"init"'))).model
+      const init = JSON.parse(readFileSync(join(out, 'main.jsonl'), 'utf8').split('\n').find(l => l.includes('"subtype":"init"')))
+      model = init.model ?? null
+      claudeCodeVersion = init.claude_code_version ?? null
     }
     catch {}
-    const meta = { caseId: c.id, kit, model, run: n, sessionId, exit, minutes: Math.round((Date.now() - started) / 6000) / 10, costUsd, work, retroDropped }
+    const meta = { caseId: c.id, kit, model, claudeCodeVersion, run: n, sessionId, exit, minutes: Math.round((Date.now() - started) / 6000) / 10, costUsd, work, retroDropped }
     writeFileSync(join(out, 'meta.json'), JSON.stringify(meta, null, 2))
     rmSync(work, { recursive: true, force: true })
 
     const results = grade(out, c)
     writeFileSync(join(out, 'grade.json'), JSON.stringify(results, null, 2))
-    printRun(`${label}（${model ?? 'model 不明'}，${meta.minutes} 分鐘，${costUsd == null ? '花費不明' : `${costUsd.toFixed(2)} 美元`}，結束碼 ${exit}）`, results)
+    printRun(`${label}（${model ?? 'model 不明'}，Claude Code ${claudeCodeVersion ?? '版本不明'}，${meta.minutes} 分鐘，${costUsd == null ? '花費不明' : `${costUsd.toFixed(2)} 美元`}，結束碼 ${exit}）`, results)
     return { ...meta, results }
   }
 
