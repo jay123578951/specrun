@@ -82,7 +82,6 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 /plugin install srun-stack-dotnet@specrun    # .NET / ASP.NET Core 專案
 ```
 
-- 裝 `srun-stack-dotnet` 之前，先跑 `/plugin marketplace add dotnet/skills`。它依賴官方的 `dotnet-aspnetcore` 與 `dotnet-data`
 - 你的技術棧不在上面？只裝 `srun` 就能用，agent 會照專案 `CLAUDE.md` 的慣例動手
 - `srun-common` 會跟著 stack pack 自動裝好，不用自己裝
 

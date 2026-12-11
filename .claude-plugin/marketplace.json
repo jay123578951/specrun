@@ -7,9 +7,6 @@
     "description": "Spec-Driven Development pipeline skills for Claude Code (stack-agnostic 核心 + 選裝 stack pack)",
     "version": "0.45.0"
   },
-  "allowCrossMarketplaceDependenciesOn": [
-    "dotnet-agent-skills"
-  ],
   "plugins": [
     {
       "name": "srun",
@@ -40,7 +37,7 @@
     },
     {
       "name": "srun-stack-dotnet",
-      "description": "srun 的 .NET stack pack — efcore-patterns、csharp-testing 兩件知識型 skills,並依賴 srun-common 與官方 dotnet-agent-skills(aspnetcore/data)",
+      "description": "srun 的 .NET stack pack — efcore-patterns、csharp-testing 兩件知識型 skills,並依賴 srun-common",
       "version": "2.0.0",
       "author": {
         "name": "jay123578951"

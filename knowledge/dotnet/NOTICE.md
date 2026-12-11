@@ -1,6 +1,6 @@
 # NOTICE — 搬進來的 skills 來源與授權
 
-本 plugin 除依賴宣告外,複製下列 MIT 授權專案的 skills(2026-07-15 複製),frontmatter 經標準化、內容經修剪,不隨來源自動更新。
+本 plugin 複製下列 MIT 授權專案的 skills(2026-07-15 複製),frontmatter 經標準化、內容經修剪,不隨來源自動更新。
 
 ## affaan-m/ECC
 

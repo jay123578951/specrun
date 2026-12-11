@@ -1,7 +1,7 @@
 {
   "name": "srun-stack-dotnet",
   "version": "2.0.0",
-  "description": "srun 的 .NET stack pack — efcore-patterns、csharp-testing 兩件知識型 skills,並依賴 srun-common 與官方 dotnet-agent-skills(aspnetcore/data)",
+  "description": "srun 的 .NET stack pack — efcore-patterns、csharp-testing 兩件知識型 skills,並依賴 srun-common",
   "author": {
     "name": "jay123578951"
   },
@@ -18,14 +18,6 @@
     {
       "name": "srun-common",
       "marketplace": "specrun"
-    },
-    {
-      "name": "dotnet-aspnetcore",
-      "marketplace": "dotnet-agent-skills"
-    },
-    {
-      "name": "dotnet-data",
-      "marketplace": "dotnet-agent-skills"
     }
   ]
 }
