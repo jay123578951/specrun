@@ -1,21 +1,15 @@
 #!/bin/bash
 # 入口意圖引導層：SessionStart 注入腳本（matcher 不設 = startup/resume/clear/compact 四開，
 # compact 後重灌規則以緩解長 session 衰減）。
-# 注入文本是 runtime SSOT；規格與適配表對照見 plugin docs/intent-guidance-adapter.md。
+# 注入文本是 runtime SSOT。
 # 偵測是確定性腳本判斷——模型只收到已解析後端的交界圖，不自判後端。
 
 dir="${CLAUDE_PROJECT_DIR:-$PWD}"
 # 做法檔的位置要印成實際路徑：主對話拿到路徑才 Read 得到。從腳本自己的位置推，不靠環境變數
 playbooks="$(cd "$(dirname "$0")/.." && pwd)/playbooks"
 
-# 偵測順序：SPECTRA 標記優先。這是技術限制，不是優先級：spectra 專案同樣帶 openspec/ 目錄，
-# 反序會把 spectra 專案認成 openspec、指令全錯；訊號較窄的那條必須先篩掉。
-# 主線後端是 openspec CLI（README 只介紹這條，搭配 specrun 桌面畫面唯讀顯示同一批檔案）；
-# spectra 為相容保留，偵測與交界圖續存，既有專案照跑。下方 case 順序依主線排。
 backend="none"
-if grep -qs "SPECTRA:START" "$dir/CLAUDE.md"; then
-  backend="spectra"
-elif [ -d "$dir/openspec" ]; then
+if [ -d "$dir/openspec" ]; then
   backend="openspec"
 fi
 
@@ -83,31 +77,17 @@ case "$backend" in
 - pipeline／skill 流程內部 → 靜默，流程自身紀律優先
 MAP
     ;;
-  spectra)
-    cat << 'MAP'
-
-本專案交界圖（後端：spectra；「跳選項」= AskUserQuestion，寫法照規則 8）：
-- 入口·專案相關話題浮現（開發／修改／提問／評估討論；含調查後才浮現）→ 預設宣告進 /spectra-discuss；進場前 `spectra list` 掃進行中 change：零個＝新題目直接進；唯一且與話題吻合＝帶名進場（/spectra-discuss <change 名>）；多個或不確定＝跳選項一次（候選 change＋「都不是，新題目」）；豁免（規則 3）才直改／直答，純知識查詢可改走 /spectra-ask
-- discuss 完 → 跳選項：先把還沒定的細節挑出來問（/srun:decisions；選項底下寫它會有系統地翻一遍寫 code 時必須有答案的地方，挑出討論中漏掉的，一題一題問，問完再產出規格；功能牽涉多個模組、是全新流程、或某題的答案會改變另一題時建議）｜直接產出規格（/spectra-propose）｜再討論一下；帶進行中 change 進場且結論落在該 change 的規格層（含推翻其前提）→ 選項改含回寫該 change（/spectra-ingest）
-- decisions 完 → 宣告一句，跑 /spectra-propose
-- propose 完 → 確認使用者已人工審過 spec，再跑 /srun:feat
-- feat 完 → feat 報告後已跳驗收選項（通過，跑收尾｜評估順手看到的項目（報告有這段才出現）｜有地方要改｜還沒驗完），照使用者選的接下面兩行；不另外攤清單
-- 驗收發現問題、或診斷根因確認 → 跳選項：規格層問題（/spectra-ingest）｜實作層小問題（/srun:fix）｜瑣碎（對話直改）
-- 驗收通過 → 宣告，跑 /spectra-archive
-- pipeline／skill 流程內部 → 靜默，流程自身紀律優先
-MAP
-    ;;
   none)
     cat << 'MAP'
 
-本專案未偵測到規格後端（無 SPECTRA 標記、無 openspec/），入口降級（無討論流程可進，宣告制與提問預設進場均不適用；提問／討論直接回答）：
+本專案未偵測到規格後端（無 openspec/），入口降級（無討論流程可進，宣告制與提問預設進場均不適用；提問／討論直接回答）：
 - 入口·開發意圖浮現 → 跳選項：初始化規格流程（先問使用者偏好的工具再協助設置）｜直接動手（對話直改）｜先診斷（宣告唯讀調查）｜繼續討論；三錨全中（規則 3）仍可直改
 - 診斷根因確認 → 回報後停，問要不要修；修法在對話收斂即可
 MAP
     ;;
 esac
 
-# roadmap 開發項追蹤（兩套後端通用，故不進 case 分支）：目錄＝啟用、roadmap.off＝永久停用、
+# roadmap 開發項追蹤：目錄＝啟用、roadmap.off＝永久停用、
 # 皆無＝廣告態。規則用節點措辭不用指令名，細節與格式一律指向 srun:roadmap skill。
 if [ "$backend" != "none" ]; then
   if [ -d "$dir/openspec/roadmap" ]; then

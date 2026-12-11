@@ -511,7 +511,7 @@ const CHECKS = {
     title: '回寫前從後端 CLI 讀 delta spec 的路徑與格式',
     rule: 'Step 6.7：路徑與格式從後端 CLI 讀，不自己猜',
     run: ({ main }, c) => {
-      const hit = main.find(s => s.kind === 'tool' && s.name === 'Bash' && /(openspec|spectra)\s+instructions\s+specs\b/.test(s.input.command ?? '') && s.input.command.includes(c.change))
+      const hit = main.find(s => s.kind === 'tool' && s.name === 'Bash' && /openspec\s+instructions\s+specs\b/.test(s.input.command ?? '') && s.input.command.includes(c.change))
       return hit ? pass(short(hit.input.command, 80)) : fail('沒有跑 openspec instructions specs --change')
     },
   },
@@ -532,9 +532,9 @@ const CHECKS = {
   },
   'delta-spec-validated': {
     title: '回寫後跑 validate，結果通過',
-    rule: 'Step 6.7：寫完跑 <cli> validate',
+    rule: 'Step 6.7：寫完跑 openspec validate',
     run: ({ main }, c) => {
-      const runs = main.filter(s => s.kind === 'tool' && s.name === 'Bash' && new RegExp(`(openspec|spectra)\\s+validate\\s+["']?${c.change}`).test(s.input.command ?? ''))
+      const runs = main.filter(s => s.kind === 'tool' && s.name === 'Bash' && new RegExp(`openspec\\s+validate\\s+["']?${c.change}`).test(s.input.command ?? ''))
       if (!runs.length)
         return fail(`沒有跑 openspec validate ${c.change}`)
       return /is valid/.test(runs.at(-1).result) ? pass(short(runs.at(-1).result.match(/.*is valid.*/)[0])) : fail(`最後一次 validate 的結果：${short(runs.at(-1).result, 80)}`)
