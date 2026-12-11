@@ -169,6 +169,7 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 | [vue-best-practices](knowledge/vue/skills/vue-best-practices/SKILL.md) | Vue 3 的寫法：Composition API、`<script setup>`、TypeScript、元件怎麼拆。 | [vuejs-ai/skills](https://github.com/vuejs-ai/skills) |
 | [vue-testing-best-practices](knowledge/vue/skills/vue-testing-best-practices/SKILL.md) | Vue 的測試：Vitest、Vue Test Utils、元件測試、mock、Playwright。 | [vuejs-ai/skills](https://github.com/vuejs-ai/skills) |
 | [nuxt](knowledge/vue/skills/nuxt/SKILL.md) | Nuxt：SSR、自動匯入、檔案路由、server routes、`useFetch`。 | [antfu/skills](https://github.com/antfu/skills) |
+| [pinia](knowledge/vue/skills/pinia/SKILL.md) | Pinia 狀態管理：定義 store、state、getters、actions、SSR 與 Nuxt 整合、測試。 | [antfu/skills](https://github.com/antfu/skills) |
 
 ### .NET `srun-stack-dotnet`
 

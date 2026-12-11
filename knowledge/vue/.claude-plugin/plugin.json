@@ -1,7 +1,7 @@
 {
   "name": "srun-stack-vue",
   "version": "2.0.0",
-  "description": "srun 的 Vue/Nuxt stack pack — vue-best-practices、vue-testing-best-practices、nuxt 三件知識型 skills,並依賴 srun-common",
+  "description": "srun 的 Vue/Nuxt stack pack — vue-best-practices、vue-testing-best-practices、nuxt、pinia 四件知識型 skills,並依賴 srun-common",
   "author": {
     "name": "jay123578951"
   },

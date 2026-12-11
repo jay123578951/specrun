@@ -12,6 +12,6 @@
 
 - 來源:https://github.com/antfu/skills(main 分支,commit `4d26183`,2026-12-09)
 - 授權:MIT License, Copyright (c) 2025-PRESENT Anthony Fu <https://github.com/antfu>
-- 件:`nuxt`
+- 件:`nuxt`、`pinia`
 
 完整授權條款見各 repo 的 LICENSE。依 MIT 條款保留上述版權宣告與許可宣告。
