@@ -103,7 +103,7 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 
 ## 做法檔
 
-同一種情況每次都照同一套做法。情況成立時，specrun 會先讀對應的那一份再動手，不用你下指令。檔案在 [`srun/playbooks/`](srun/playbooks)。
+同一種情況每次都照同一套做法。情況成立時，specrun 會先讀對應的那一份再動手，不用你下指令。對話中讀了哪一份，它會說一聲。檔案在 [`srun/playbooks/`](srun/playbooks)。
 
 ### 討論和調查時 主對話讀
 
