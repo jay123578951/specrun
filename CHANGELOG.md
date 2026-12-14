@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.46.0 — 2026-12-14
+
+這一版有四件事。第一件是做法檔：AI 遇到診斷、修 bug、重構、效能這類情況時，先讀一份寫好的做法再動手。第二件是完成報告變短：細節改放驗收頁，對話只留結果和要你決定的事。第三件是知識型 skill 全部放進本 repo，拿掉 10 個沒人用的，留下 8 個，不再依賴其他來源。第四件是規格後端只留 openspec。
+
+升級前要知道三件事：
+
+- `backend-common` 改名為 `srun-common`。裝過 `backend-common` 的人要先移除它，再裝 `srun-common`。
+- 用 SPECTRA 當規格後端的專案，這一版起入口引導不會再認得它。
+- 下面「Removed」列的 10 個知識型 skill 不再提供。
+
+### Added
+
+- **做法檔**：`srun/playbooks/` 下八份，各對應一種情況：診斷、UI 設計討論、架構或技術選擇的討論、做展示用的版本、修 bug、重構、效能、新建時的形狀。入口引導新增規則 9：前四種情況成立時，AI 先讀對應的做法檔，並說一聲讀了哪一份、是哪個情況成立。fix 與 feat 由主對話指定 Coder 讀哪一份，Coder 回報多一項做法證據。
+- **fix 也會產生驗收頁**：有規格缺口、做法證據或驗收項目時就產生。
+- **驗收頁新增四段**：等你決定（AI 自行裁決、規格缺口、沒把握的註解，每條有編號）、要你親手驗的、做法證據、既有失敗。
+- **pinia 知識型 skill**：`srun-stack-vue` 收進 pinia 的 SKILL.md 與 9 份參考文件，並附兩題載入考題：該載入時有沒有載入、無關時有沒有保持不載入。
+- **fix 新增三題考題**：重構、效能、先查原因再交給 fix。考場支援同一個對話接著說下一句，花費逐句加總。
+- **考試結果記下 Claude Code 版本號**：Claude Code 會自己更新，隔一段時間重跑的成績要對得上當時的版本。
+
+### Changed
+
+- **完成報告改由驗收頁分擔**：完整版先寫到檔案，`evidence-page.mjs` 決定內容放哪。對話只留結果、做了什麼、驗收頁位置、各類有幾項、順手看到的。
+- **feat 的驗收選項改由 Stop hook 帶出**：完成報告成為 feat 的最後一則訊息，選項在報告顯示後才出現。報告有「順手看到的」時，才出現評估選項。
+- **同一件事第 2 次修復前，先驗前一次認定的原因**：Retry 迴路多這一步。
+- **效能問題納入唯讀調查**：入口引導規則 1 把效能問題跟故障一樣，先查原因再談修法。效能做法檔寫明怎麼量：改之前和改之後輪流量，差距比同一版本多次量測的起伏還小就算沒有變快。
+- **資料夾重整**：`plugins/srun` 搬到 `srun`，知識型搬到 `knowledge/common`、`knowledge/vue`、`knowledge/dotnet`。
+- **知識型 skill 全部放進本 repo**：`srun-stack-vue` 收進 vue-best-practices、vue-testing-best-practices、nuxt，不再依賴 antfu-skills。`srun-common` 收進 web-design-guidelines。`srun-stack-dotnet` 不再依賴官方 dotnet-agent-skills，安裝時不用多加一個來源。三個知識包的版本號：`srun-common` 1.0.0、`srun-stack-vue` 2.0.0、`srun-stack-dotnet` 2.0.0。
+- **README、roles.md、pipeline.md**：README 新增 Skills 清單與「做法檔」一節，安裝與指令合併成「開始使用」。pipeline.md 每條判準改成小標題、條列做法、最後一行寫為什麼。
+
+### Removed
+
+- **spectra 後端**：入口引導不再偵測 SPECTRA 標記，roadmap 的檢查不再比對 spectra 的指令。規格後端只留 openspec。
+- **10 個知識型 skill**：5 個月沒被載入過。原 `backend-common` 的 api-design、database-migrations、deployment-patterns、docker-patterns、mysql-patterns、postgres-patterns、redis-patterns，以及 `srun-stack-dotnet` 的 database-performance、dotnet-patterns、testcontainers。
+
+### Fixed
+
+- **Reviewer 不因 Coder 摘要調降嚴重度**：Coder 摘要說要延後、屬既有狀況或不在這次範圍時，Reviewer 先前會跟著降級。同一份 diff 各跑 3 次，附摘要時密碼明文比對 3 次都被降成 WARNING。現在嚴重度照程式碼本身判，3 次都回到 CRITICAL，延不延後由人決定。
+
 ## 0.45.0 — 2026-12-03
 
 這一版有三件事。第一件是 fix 改到行為時先寫測試再改：先看到測試失敗，才知道測試真的抓得到這個 bug。第二件是 fix 與 feat 流程有了考試系統：改 kit 之後，可以跑固定的考題，看流程有沒有照規定做。fix 有六題，feat 有四題。第一輪考試抓到的問題也在這版修掉了。第三件是驗收頁改成每個項目一塊，驗收的人一眼看得出哪一項驗完了、哪一項還要自己驗。

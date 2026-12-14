@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "Spec-Driven Development pipeline skills for Claude Code (stack-agnostic 核心 + 選裝 stack pack)",
-    "version": "0.45.0"
+    "version": "0.46.0"
   },
   "plugins": [
     {
       "name": "srun",
       "description": "SDD pipeline — /srun:decisions / /srun:feat / /srun:fix / /srun:review / /srun:verify-flow / /srun:comment / /srun:retro + guidelines behavioral skill + roadmap tracking skill + opus-reviewer agent + SessionStart intent-guidance hook (openspec backend adapter) + PostToolUse roadmap-guard hook, driven by OpenSpec change artifacts",
-      "version": "0.45.0",
+      "version": "0.46.0",
       "author": {
         "name": "jay123578951"
       },
