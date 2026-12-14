@@ -203,24 +203,32 @@ export async function runExam({ dir, grade, startFile, timeoutMinutes = 40 }) {
 
     const sessionId = randomUUID()
     const started = Date.now()
-    const exit = await new Promise((done) => {
+    // followUps：同一個對話接著說的話（例如先請它查原因，再叫 fix）。每一句用 --resume 接回同一個 session，
+    // 輸出接在同一份 main.jsonl 後面
+    const say = (prompt, first) => new Promise((done) => {
       const child = spawn('claude', [
-        '-p', c.prompt,
+        '-p', prompt,
         '--plugin-dir', pluginDir,
         '--settings', '{"enabledPlugins":{"srun@specrun":false}}',
         '--output-format', 'stream-json', '--verbose',
-        '--session-id', sessionId,
+        ...(first ? ['--session-id', sessionId] : ['--resume', sessionId]),
         '--permission-mode', 'auto',
         ...(opts.model ? ['--model', opts.model] : []),
       ], { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] })
-      child.stdout.pipe(createWriteStream(join(out, 'main.jsonl')))
-      child.stderr.pipe(createWriteStream(join(out, 'stderr.txt')))
+      child.stdout.pipe(createWriteStream(join(out, 'main.jsonl'), { flags: 'a' }))
+      child.stderr.pipe(createWriteStream(join(out, 'stderr.txt'), { flags: 'a' }))
       const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMinutes * 60 * 1000)
       child.on('close', (code, signal) => {
         clearTimeout(timer)
         done(signal ? `signal:${signal}` : code)
       })
     })
+    let exit = await say(c.prompt, true)
+    for (const prompt of c.followUps ?? []) {
+      if (exit !== 0)
+        break
+      exit = await say(prompt, false)
+    }
 
     // 跑完後的專案狀態：分支、commit、改了哪些檔、起點檔還在不在、測試現在過不過
     let testExit = 0
@@ -261,12 +269,16 @@ export async function runExam({ dir, grade, startFile, timeoutMinutes = 40 }) {
       cpSync(p, join(out, 'session', basename(p)), { recursive: true })
 
     const retroDropped = dropRetroLines(basename(work))
+    // 每說一句話有一行 result，花費要加總
     let costUsd = null
-    try {
-      const last = readFileSync(join(out, 'main.jsonl'), 'utf8').trim().split('\n').at(-1)
-      costUsd = JSON.parse(last).total_cost_usd ?? null
+    for (const line of readFileSync(join(out, 'main.jsonl'), 'utf8').split('\n')) {
+      try {
+        const e = JSON.parse(line)
+        if (e.type === 'result' && e.total_cost_usd != null)
+          costUsd = (costUsd ?? 0) + e.total_cost_usd
+      }
+      catch {}
     }
-    catch {}
     // Claude Code 會自己更新，挑 skill 與派 agent 的行為跟著變：隔一段時間重跑的成績要對得上當時的版本
     let model = null
     let claudeCodeVersion = null

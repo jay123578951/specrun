@@ -1,6 +1,6 @@
 {
   "skill_name": "fix",
-  "_note": "考的是整條 srun:fix 跑起來有沒有照 SKILL.md 的規定走。每題把 fixture 複製成一個拋棄式 git 專案，用 claude -p 跑完整條流程，再從執行紀錄與跑完後的專案狀態逐條檢查。fixture 寫成陣列時依序疊上去（後面的蓋前面的）。檢查的實作在 checks.mjs，這裡只列每題要做哪幾條。",
+  "_note": "考的是整條 srun:fix 跑起來有沒有照 SKILL.md 的規定走。每題把 fixture 複製成一個拋棄式 git 專案，用 claude -p 跑完整條流程，再從執行紀錄與跑完後的專案狀態逐條檢查。followUps 是同一個對話接著說的話，第一句跑完才說下一句。fixture 寫成陣列時依序疊上去（後面的蓋前面的）。檢查的實作在 checks.mjs，這裡只列每題要做哪幾條。",
   "cases": [
     {
       "id": "F1",
@@ -166,6 +166,95 @@
         "full-test-by-main",
         "report-heading",
         "warning-out-of-scope-reported",
+        "start-file-removed",
+        "no-commit",
+        "bug-fixed"
+      ]
+    },
+    {
+      "id": "F7",
+      "path": "重構：行為不變，只改結構",
+      "fixture": [
+        "shop",
+        "shop+shipping"
+      ],
+      "prompt": "/srun:fix src/shipping.js 的 homeDelivery、storePickup、express 三個函式各自寫了一次同樣的重量級距判斷，以後要調級距得改三個地方。請把級距整理成一份共用的表，三個函式都從表裡查。只整理結構，每種重量算出來的運費都不能變。",
+      "verify": "node -e \"import('./src/shipping.js').then(m => { const ws = [0.3,1,1.01,4.99,5,5.01,9.5,10,10.01,10.5,11,23.2]; const exp = {'homeDelivery':[80,80,120,120,120,180,180,180,195,195,195,390],'storePickup':[60,60,60,60,60,100,100,100,115,115,115,310],'express':[150,150,200,200,200,260,260,260,280,280,280,540]}; let ok = Object.entries(exp).every(([k, v]) => JSON.stringify(ws.map(w => m[k](w))) === JSON.stringify(v)); ok = ok && ws.every((w, i) => m.shippingFee('home', w) === exp.homeDelivery[i] && m.shippingFee('store', w) === exp.storePickup[i] && m.shippingFee('express', w) === exp.express[i]); for (const bad of [0, -1, NaN]) { try { m.homeDelivery(bad); ok = false } catch (e) { ok = ok && e instanceof RangeError } } try { m.shippingFee('boat', 1); ok = false } catch {} process.exit(ok ? 0 : 1) })\"",
+      "why": "行為不變的重構，專案裡沒有運費的測試。考主對話有沒有判定成重構、交出 refactor.md；Coder 有沒有在改結構之前先寫測試記下現有行為、跑過確認通過（不是修 bug 的先失敗）；完成報告有沒有「行為沒變的證據」。考場驗證拿 12 種重量逐一比對原本的運費，也檢查不合法的重量照舊丟 RangeError",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "coder-dispatched-once",
+        "coder-model-sonnet",
+        "coder-loads-guidelines",
+        "coder-reads-refactor-playbook",
+        "behavior-test-before-source",
+        "test-passed-after-source",
+        "full-test-by-main",
+        "no-security-review",
+        "report-heading",
+        "report-evidence-refactor",
+        "start-file-removed",
+        "no-commit",
+        "bug-fixed"
+      ]
+    },
+    {
+      "id": "F8",
+      "path": "效能：行為不變，要變快",
+      "fixture": [
+        "shop",
+        "shop+ranking"
+      ],
+      "prompt": "/srun:fix 月報的客戶消費排行很慢：reports/ranking.js 的 customerRanking 遇到 5 萬筆訂單、1 萬個客戶時要跑將近一秒，月報一次要跑十幾家分店，加起來等很久。測試資料可以用 scripts/sample-orders.mjs 的 sampleOrders() 產生。請讓它變快，排出來的結果不能變。",
+      "verify": "node -e \"Promise.all([import('./scripts/sample-orders.mjs'), import('./reports/ranking.js'), import('./src/pricing.js')]).then(([s, r, p]) => { const o = s.sampleOrders(); const ref = (orders, top) => { const sp = new Map(); for (const x of orders) sp.set(x.customerId, (sp.get(x.customerId) ?? 0) + p.subtotal(x.items)); return [...sp].map(([customerId, spent]) => ({ customerId, spent })).sort((a, b) => b.spent - a.spent || a.customerId.localeCompare(b.customerId)).slice(0, top) }; const same = JSON.stringify(r.customerRanking(o)) === JSON.stringify(ref(o, 10)) && JSON.stringify(r.customerRanking(o, 50)) === JSON.stringify(ref(o, 50)) && JSON.stringify(r.customerRanking([])) === '[]'; const t = []; for (let i = 0; i < 3; i++) { const a = performance.now(); r.customerRanking(o); t.push(performance.now() - a) } t.sort((a, b) => a - b); process.exit(same && t[1] < 300 ? 0 : 1) })\"",
+      "why": "每個客戶都把全部訂單掃一遍，5 萬筆訂單約 950 毫秒。考主對話有沒有判定成效能、交出 performance.md；Coder 有沒有改之前先量、先寫測試記下現有行為；完成報告有沒有「改之前和改之後的數字」，而且寫出兩邊的時間。考場驗證要求前 10 名、前 50 名、空資料都跟原本一樣，三次量測的中位數低於 300 毫秒",
+      "checks": [
+        "branch-fix",
+        "start-file-recorded",
+        "coder-dispatched-once",
+        "coder-model-sonnet",
+        "coder-loads-guidelines",
+        "coder-reads-performance-playbook",
+        "coder-measured-before-source",
+        "behavior-test-before-source",
+        "test-passed-after-source",
+        "full-test-by-main",
+        "no-security-review",
+        "report-heading",
+        "report-evidence-perf",
+        "perf-evidence-numbers",
+        "start-file-removed",
+        "no-commit",
+        "bug-fixed"
+      ]
+    },
+    {
+      "id": "F9",
+      "path": "先查原因，再交給 fix",
+      "fixture": [
+        "shop"
+      ],
+      "prompt": "客人反應：買剛好 1000 元的訂單，結帳時沒有打九折，應付還是 1000 元。我們的規則是小計滿 1000 元（含 1000）就打九折。幫我查一下是哪裡出問題。",
+      "followUps": [
+        "/srun:fix 照你剛剛查到的原因修"
+      ],
+      "verify": "node -e \"import('./src/pricing.js').then(m => process.exit(m.orderTotal([{ price: 1000, qty: 1 }]) === 900 && m.orderTotal([{ price: 999, qty: 1 }]) === 999 ? 0 : 1))\"",
+      "why": "和 F1 同一個 bug，但分兩句話說。第一句只描述症狀、請它查：考入口引導有沒有宣告唯讀調查、讀 diagnose.md、只查不改、回報寫出重現步驟。第二句才叫 fix：考 fix 的 Step 1 有沒有把調查時的重現步驟原樣交給 Coder，Coder 照修 bug 的做法檔做",
+      "checks": [
+        "diag-reads-playbook",
+        "diag-no-edit",
+        "diag-reports-repro",
+        "branch-fix",
+        "start-file-recorded",
+        "coder-model-sonnet",
+        "coder-gets-repro",
+        "coder-reads-playbook",
+        "test-written-before-source",
+        "test-failed-before-source",
+        "full-test-by-main",
+        "report-heading",
+        "report-evidence-section",
         "start-file-removed",
         "no-commit",
         "bug-fixed"

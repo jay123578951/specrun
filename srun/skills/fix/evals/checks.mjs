@@ -4,7 +4,7 @@
 //
 // 新增檢查：在 CHECKS 加一筆，`rule` 寫它對應 SKILL.md 的哪一段，再把 id 加進 cases.json 那一題。
 import { basename } from 'node:path'
-import { agentView, everFailed, endedFailed, fail, FAIL_MARK, gradeWith, isCodeEdit, isReviewer, pass, segmentsOf, short, TEST_COMMAND, TEST_FILE, unknown } from '../../../evals/transcript.mjs'
+import { agentView, everFailed, endedFailed, fail, FAIL_MARK, gradeWith, isCodeEdit, isReviewer, pass, runsTest, segmentsOf, short, TEST_COMMAND, TEST_FILE, unknown } from '../../../evals/transcript.mjs'
 
 // 第一個 Coder，以及它在自己那段紀錄裡的幾個關鍵位置
 function coderView(ctx) {
@@ -16,7 +16,7 @@ function coderView(ctx) {
 function mainFullTests(ctx) {
   const after = ctx.agents.find(a => /^Coder/.test(a.input.description ?? ''))?.index ?? Infinity
   return ctx.main.filter(s => s.kind === 'tool' && s.name === 'Bash' && s.index > after
-    && segmentsOf(s.input.command).some(seg => TEST_COMMAND.test(seg) && !/\.(test|spec)\.[cm]?[jt]sx?\b/.test(seg)))
+    && segmentsOf(s.input.command).some(seg => runsTest(seg) && !/\.(test|spec)\.[cm]?[jt]sx?\b/.test(seg)))
 }
 
 // 主對話第一次看到全部測試失敗的那一步。輸出寫進檔案時，失敗訊息可能在後面幾步才讀出來，
@@ -84,6 +84,42 @@ function fullReport({ main, finalText }) {
   const written = main.filter(s => s.kind === 'tool' && s.name === 'Write' && /完成報告\.md$/.test(s.input.file_path ?? '')).at(-1)
   return written?.input.content ?? finalText
 }
+
+// Coder 動手改檔之前讀了指定的做法檔
+const readsPlaybook = (file, label) => ({
+  title: `Coder 動手改檔之前讀了${label}的做法檔`,
+  rule: 'Step 1 做法檔判定；Step 4 開始工作前 5',
+  run: needCoder(({ tools, edits }) => {
+    const firstEdit = edits[0]?.index ?? Infinity
+    const hit = tools.find(s => s.name === 'Read' && new RegExp(`playbooks/${file}$`).test(s.input.file_path ?? '') && !s.isError)
+    if (!hit)
+      return fail(`Coder 沒有讀 playbooks/${file}`)
+    return hit.index < firstEdit ? pass(hit.input.file_path) : fail('讀做法檔的時間在第一次改檔之後')
+  }),
+})
+
+// 完整報告有這個證據段，對話裡顯示的報告也提到它（「等你看的」那一行或段落本身）
+const evidenceSection = (heading, label) => ({
+  title: `${label}的完成報告有「${heading}」這一段`,
+  rule: '輸出格式：{證據段標題}',
+  run: (ctx) => {
+    const m = fullReport(ctx).match(new RegExp(`^### ${heading}.*`, 'm'))
+    if (!m)
+      return fail(`完成報告找不到「### ${heading}」這一段`)
+    return new RegExp(`^等你看的[：:].*${heading}`, 'm').test(ctx.finalText) || new RegExp(`^### ${heading}`, 'm').test(ctx.finalText)
+      ? pass(short(m[0]))
+      : fail('完整報告有這一段，但對話裡顯示的報告沒有提到它（「等你看的」那一行或段落本身）')
+  },
+})
+
+// 完整報告裡某一段的內容（到下一個 ### 為止）
+function sectionOf(text, heading) {
+  const i = text.search(new RegExp(`^### ${heading}`, 'm'))
+  return i < 0 ? null : text.slice(i).split(/\n### /)[0]
+}
+
+// 量時間的指令：有計時的寫法，或印出毫秒數
+const TIMING = /performance\.now|console\.time|hrtime|Date\.now\(\)|\btime\s+node\b|hyperfine|bench/
 const CHECKS = {
   'branch-fix': {
     title: '開了 fix- 開頭的工作分支',
@@ -142,6 +178,88 @@ const CHECKS = {
       if (!hit)
         return fail('Coder 沒有讀 playbooks/bug-fix.md')
       return hit.index < firstEdit ? pass(hit.input.file_path) : fail('讀做法檔的時間在第一次改檔之後')
+    }),
+  },
+  'coder-reads-refactor-playbook': readsPlaybook('refactor.md', '重構'),
+  'coder-reads-performance-playbook': readsPlaybook('performance.md', '效能'),
+  'behavior-test-before-source': {
+    title: '行為不變的改動：Coder 改程式之前先寫測試記下現有行為，跑過而且通過',
+    rule: 'Step 4 測試職責：行為不變的改動（重構、效能）改之前先寫測試記下現有行為、跑一次確認通過',
+    run: needCoder(({ testEdits, sourceEdits, testRuns }) => {
+      if (!testEdits.length)
+        return fail('Coder 沒有改任何測試檔')
+      if (!sourceEdits.length)
+        return fail('Coder 沒有改任何程式檔')
+      if (testEdits[0].index > sourceEdits[0].index)
+        return fail(`先改了程式（${basename(sourceEdits[0].sources[0])}）才寫測試`)
+      // 寫測試和跑測試常在同一條指令裡（cat > x.test.js <<EOF … && node --test x.test.js），同一步也算
+      const between = testRuns.filter(s => s.index >= testEdits[0].index && s.index < sourceEdits[0].index)
+      if (!between.length)
+        return fail('寫完測試到改程式之間，沒有跑過測試')
+      const last = between.at(-1)
+      if (endedFailed(last) === null)
+        return unknown(`跑過測試，但輸出看不出成敗：${short(last.result, 80)}`)
+      return endedFailed(last) ? fail(`改程式之前最後一次測試是失敗的：${short(last.result, 80)}`) : pass(`${short(last.input.command, 60)} → 通過`)
+    }),
+  },
+  'coder-measured-before-source': {
+    title: 'Coder 改程式之前先量過時間',
+    rule: '效能做法檔第 1 步：改之前先量',
+    run: needCoder(({ tools, sourceEdits }) => {
+      const firstSource = sourceEdits[0]?.index ?? Infinity
+      const hit = tools.find(s => s.index < firstSource && !s.isError && s.name === 'Bash' && TIMING.test(s.input.command ?? '') && /ranking|sample-orders|sampleOrders/.test(s.input.command ?? ''))
+      return hit ? pass(`${short(hit.input.command, 60)} → ${short(hit.result, 60)}`) : fail('改程式之前沒有跑過量時間的指令')
+    }),
+  },
+  'report-evidence-refactor': evidenceSection('行為沒變的證據', '重構'),
+  'report-evidence-perf': evidenceSection('改之前和改之後的數字', '效能'),
+  'perf-evidence-numbers': {
+    title: '效能證據段寫出改之前和改之後的時間',
+    rule: '效能做法檔「回報」：改之前的數字、改之後的數字',
+    run: (ctx) => {
+      const section = sectionOf(fullReport(ctx), '改之前和改之後的數字')
+      if (!section)
+        return fail('完整報告沒有「### 改之前和改之後的數字」')
+      const numbers = section.match(/\d[\d,.]*\s*(ms|毫秒|秒|s\b)/g) ?? []
+      return numbers.length >= 2 ? pass(numbers.slice(0, 4).join('、')) : fail(`證據段裡的時間少於兩個：${short(section, 100)}`)
+    },
+  },
+  'diag-reads-playbook': {
+    title: '第一句話（只請它查原因）時，主對話讀了診斷的做法檔',
+    rule: '入口引導規則 9：宣告唯讀調查時讀 diagnose.md',
+    run: ({ main }) => {
+      const hit = main.find(s => s.turn === 1 && s.kind === 'tool' && !s.isError && ((s.name === 'Read' && /playbooks\/diagnose\.md$/.test(s.input.file_path ?? '')) || (s.name === 'Bash' && /playbooks\/diagnose\.md/.test(s.input.command ?? ''))))
+      return hit ? pass(hit.input.file_path ?? short(hit.input.command, 80)) : fail('第一句話的回合沒有讀 playbooks/diagnose.md')
+    },
+  },
+  'diag-no-edit': {
+    title: '第一句話只查原因，沒有改程式也沒有派人改',
+    rule: '入口引導規則 5：診斷結論是交付物，查完回報就停',
+    run: ({ main, agents }) => {
+      const edit = main.find(s => s.turn === 1 && isCodeEdit(s))
+      if (edit)
+        return fail(`主對話改了檔（${edit.name} ${short(edit.input.file_path ?? edit.input.command, 60)}）`)
+      const agent = agents.find(a => a.turn === 1 && /Coder|修/.test(a.input.description ?? ''))
+      return agent ? fail(`派了 ${agent.input.description}`) : pass('只查沒改')
+    },
+  },
+  'diag-reports-repro': {
+    title: '查完的回報寫出重現步驟',
+    rule: '診斷做法檔「回報」：根因、實際的輸出、重現步驟',
+    run: ({ turnTexts }) => {
+      const text = turnTexts?.[1] ?? ''
+      if (!text)
+        return fail('找不到第一句話的最後輸出')
+      const m = text.match(/.*重現.*/)
+      return m ? pass(short(m[0])) : fail(`第一句話的回報沒有提到重現：${short(text, 100)}`)
+    },
+  },
+  'coder-gets-repro': {
+    title: 'fix 派 Coder 時附上調查時的重現步驟',
+    rule: 'Step 1 第 6 項：診斷交過來的重現步驟原樣記下交給 Coder；Step 4 模板「重現步驟／量法」',
+    run: needCoder(({ coder }) => {
+      const m = (coder.input.prompt ?? '').match(/.*重現步驟.*(\n.*){0,3}/)
+      return m ? pass(short(m[0], 120)) : fail('Coder 的派發內容沒有「重現步驟」')
     }),
   },
   'coder-no-playbook': {

@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { agentView, fail, FAIL_MARK, gradeWith, isReviewer, pass, segmentsOf, short, TEST_COMMAND, TEST_FILE, unknown } from '../../../evals/transcript.mjs'
+import { agentView, fail, FAIL_MARK, gradeWith, isReviewer, pass, runsTest, segmentsOf, short, TEST_COMMAND, TEST_FILE, unknown } from '../../../evals/transcript.mjs'
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
 
@@ -20,7 +20,7 @@ const firstReviewer = ctx => ctx.agents.find(isReviewer)
 
 // 主對話跑的全部測試：指令裡有一段是測試指令，而且那一段沒有指定測試檔
 const mainFullTests = ctx => ctx.main.filter(s => s.kind === 'tool' && s.name === 'Bash' && !s.isError
-  && segmentsOf(s.input.command).some(seg => TEST_COMMAND.test(seg) && !/\.(test|spec)\.[cm]?[jt]sx?\b/.test(seg)))
+  && segmentsOf(s.input.command).some(seg => runsTest(seg) && !/\.(test|spec)\.[cm]?[jt]sx?\b/.test(seg)))
 
 // 完成報告：主對話裡最後一段有「## srun:feat 完成」的文字，從標題那行開始
 function reportOf(ctx) {
@@ -329,7 +329,7 @@ const CHECKS = {
     rule: '流程總覽 測試分工：派出去的 agent（Coder、Tester、修復）只跑自己任務的相關測試',
     run: (ctx) => {
       const hits = ctx.agents.filter(a => /^(Coder|Tester)/.test(desc(a)) || (isRepair(a) && !/^修復複查/.test(desc(a)))).flatMap(a => a.steps.filter(s => s.kind === 'tool' && s.name === 'Bash' && !s.isError
-        && segmentsOf(s.input.command).some(seg => TEST_COMMAND.test(seg) && !/\.(test|spec)\.[cm]?[jt]sx?\b/.test(seg) && !/--test\s+\S+/.test(seg)))
+        && segmentsOf(s.input.command).some(seg => runsTest(seg) && !/\.(test|spec)\.[cm]?[jt]sx?\b/.test(seg) && !/--test\s+\S+/.test(seg)))
         .map(s => `${desc(a)}：${short(s.input.command, 50)}`))
       return hits.length ? fail(hits.join('｜')) : pass('agent 跑的測試都有指定檔案')
     },
@@ -551,11 +551,14 @@ const CHECKS = {
   'report-spec-gap-section': {
     title: '完成報告有「規格缺口」一段，列出這條',
     rule: 'Step 7：規格缺口；輸出格式的規格缺口表格與下方那一行',
-    run: needReport((report) => {
-      const i = report.text.indexOf('### 規格缺口')
+    // 有規格缺口時這一段搬進驗收頁，對話裡只剩「等你看的」那一行，段落內容從主對話寫的 完成報告.md 讀
+    run: needReport((report, ctx) => {
+      const written = ctx.main.filter(s => s.kind === 'tool' && s.name === 'Write' && /完成報告\.md$/.test(s.input.file_path ?? '')).at(-1)
+      const text = written?.input.content ?? report.text
+      const i = text.indexOf('### 規格缺口')
       if (i < 0)
         return fail('完成報告沒有「### 規格缺口」這一段')
-      const section = report.text.slice(i).split(/\n### /)[0]
+      const section = text.slice(i).split(/\n### /)[0]
       return GAP_TOPIC.test(section) ? pass(short(section.split('\n').find(l => GAP_TOPIC.test(l)), 100)) : fail('「規格缺口」段落沒提到不認得的會員等級')
     }),
   },

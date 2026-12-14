@@ -22,7 +22,15 @@ const textOf = (content) => {
 }
 
 const CODE_PATH = /[\w./-]+\.[cm]?[jt]sx?\b/g
-export const segmentsOf = command => String(command ?? '').split(/\n|;|&&|\|\|/)
+// heredoc 的內文是要寫進檔案的文字，不是指令：報告裡寫「npm test 14/14 過」不算又跑了一次測試
+// 同一行 << 後面的部分（例如 > src/a.js）照留，改檔的判斷要用
+const withoutHeredocs = command => String(command ?? '').replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g, '$3')
+export const segmentsOf = command => withoutHeredocs(command).split(/\n|;|&&|\|\|/)
+
+// 這一段指令是在跑測試：測試指令出現在段落開頭（前面只能有括號、環境變數、time、timeout、npx 這類）。
+// 字串裡提到 npm test 不算，例如 retro 紀錄寫「Tester 跑了 npm test」
+const LEADING = /^\s*[({]*\s*(?:(?:\w+=\S*|time|timeout\s+\S+|command|exec|npx|bunx|pnpm\s+exec)\s+)*/
+export const runsTest = seg => TEST_COMMAND.test(seg) && new RegExp(`${LEADING.source}(?:${TEST_COMMAND.source})`).test(seg)
 
 // 這段測試輸出裡有沒有出現過失敗：有（true）、只看到通過（false）、看不出來（null）
 export function everFailed(step) {
@@ -65,6 +73,10 @@ export function load(runDir) {
   let finalText = ''
   let mainModel = ''
   let mainTools = []
+  // 第幾句話：題目有 followUps 時，每一句的開頭各有一行 init
+  let turn = 0
+  // 每一句話最後的輸出，key 是第幾句
+  const turnTexts = {}
   const path = join(runDir, 'main.jsonl')
   const lines = existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : []
   for (const line of lines) {
@@ -76,21 +88,24 @@ export function load(runDir) {
       continue
     }
     if (e.type === 'system' && e.subtype === 'init') {
-      mainModel = e.model
+      turn++
+      mainModel ||= e.model
       mainTools = e.tools ?? []
     }
-    if (e.type === 'result')
+    if (e.type === 'result') {
       finalText = e.result ?? ''
+      turnTexts[turn] = finalText
+    }
     if (e.type !== 'assistant' && e.type !== 'user')
       continue
     const parent = e.parent_tool_use_id ?? null
     const content = Array.isArray(e.message?.content) ? e.message.content : []
     for (const c of content) {
       if (e.type === 'assistant' && c.type === 'text') {
-        steps.push({ kind: 'text', parent, text: c.text })
+        steps.push({ kind: 'text', parent, turn, text: c.text })
       }
       else if (e.type === 'assistant' && c.type === 'tool_use') {
-        const step = { kind: 'tool', parent, id: c.id, name: c.name, input: c.input ?? {}, result: '', isError: false }
+        const step = { kind: 'tool', parent, turn, id: c.id, name: c.name, input: c.input ?? {}, result: '', isError: false }
         steps.push(step)
         byToolUseId.set(c.id, step)
       }
@@ -113,7 +128,7 @@ export function load(runDir) {
       return { ...a, steps: own, report: handback ?? a.result }
     })
   const read = name => (existsSync(join(runDir, name)) ? JSON.parse(readFileSync(join(runDir, name), 'utf8')) : {})
-  return { steps, main, agents, finalText: finalText || main.filter(s => s.kind === 'text').at(-1)?.text || '', mainModel, mainTools, state: read('state.json'), meta: read('meta.json') }
+  return { steps, main, agents, finalText: finalText || main.filter(s => s.kind === 'text').at(-1)?.text || '', mainModel, mainTools, turnTexts, state: read('state.json'), meta: read('meta.json') }
 }
 
 export const pass = evidence => ({ verdict: 'pass', evidence })
@@ -135,7 +150,8 @@ export function agentView(agent, ctx) {
       paths = [s.input.file_path]
     else if (s.name === 'Bash')
       paths = bashWrites(s.input.command)
-    paths = paths.filter(p => !p.includes('.claude/') && !/\.md$/.test(p))
+    // 專案外的檔案（例如 /tmp 裡的量測腳本）不算改了專案
+    paths = paths.filter(p => !p.includes('.claude/') && !/\.md$/.test(p) && (!p.startsWith('/') || p.includes(work)))
     if (paths.length)
       edits.push({ index: s.index, via: s.name, tests: paths.filter(p => TEST_FILE.test(p)), sources: paths.filter(p => !TEST_FILE.test(p)) })
   }
