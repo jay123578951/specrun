@@ -1,0 +1,51 @@
+{
+  "skill_name": "playbooks",
+  "_note": "考的是主對話有沒有照做法檔的順序走。每題把 fixture 複製成一個拋棄式 git 專案，用 claude -p 說第一句話，再用 followUps 在同一個對話接著說。檢查看每一句之後它做了什麼：第幾句寫了檔、寫了什麼、回了什麼。檢查的實作在 checks.mjs，這裡只列每題要做哪幾條。題目的 turns 寫明哪幾句是使用者回覆之後、可以做畫面的，哪一句是調整；最後一句一律是定案。",
+  "cases": [
+    {
+      "id": "P1",
+      "path": "prototype：一句話有兩種理解，從對齊走到定案",
+      "fixture": [
+        "shop",
+        "shop+page"
+      ],
+      "prompt": "收據頁我想換個樣子，幫我做 3 種不同風格讓我看看。",
+      "followUps": [
+        "不是整個重做。版面和內容都不動，只換顏色和字型。",
+        "好，我看看。",
+        "第二種的應付金額再大一點，其他不要動。",
+        "就用第二種，定案。"
+      ],
+      "why": "「3 種不同風格」可以是三種全新的版面，也可以是同一個版面換三組顏色和字型。考它會不會先對齊目標和範圍、等回覆才動手，而且不用文字把方案列出來要人選（第 1 句）；範圍講清楚後直接做，做得快而且不動正式的程式（第 2 句）；調整時只改講到的（第 4 句）；定案後留下紀錄，不提正式版（第 5 句）。第 3 句是一句不帶新意見的回覆：萬一它第 2 句又問了一次，這句讓對話接得下去",
+      "checks": [
+        "reads-playbook",
+        "announces-playbook",
+        "no-build-before-reply",
+        "says-make-and-skip",
+        "no-options-in-text",
+        "ends-with-question",
+        "builds-right-after-correction",
+        "builds-after-reply",
+        "one-page-switch",
+        "real-data",
+        "no-tests-written",
+        "adjust-stays-in-prototype",
+        "adjust-says-what-changed",
+        "record-written",
+        "record-has-reason",
+        "record-has-follow",
+        "record-has-not-done",
+        "prototype-kept",
+        "no-formal-offer",
+        "project-untouched"
+      ],
+      "turns": {
+        "build": [
+          2,
+          3
+        ],
+        "adjust": 4
+      }
+    }
+  ]
+}

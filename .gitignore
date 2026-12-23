@@ -25,3 +25,6 @@ srun/skills/*/evals/results/
 
 # claude plugin eval 的結果（知識型 skill 的考題）
 knowledge/*/evals/results/
+
+# 做法檔考試的原始 transcript
+srun/playbooks/evals/results/
