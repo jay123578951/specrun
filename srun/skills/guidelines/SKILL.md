@@ -103,4 +103,4 @@ tasks／design 是寫規格時沒查過程式碼就寫的，常有對現況寫�
 - 完成一項 task，確認它真的滿足對應的 spec requirement／scenario，再勾掉 `tasks.md` 的 checkbox（`- [ ]` → `- [x]`）
 - 「看起來實作了」不等於「滿足驗收條件」——對照 design.md／specs/ 的預期行為自我檢核
 - 宣稱「輸出不變／行為等價」的重構，須以新舊版本實跑比對佐證，不得以閱讀推理代替；第三方元件的 API、斷點、預設值等外部事實，查 node_modules 或實測後才寫，不憑印象
-- 交付前自跑專案 lint script，確保通過再回報（此為既有流程，guidelines 不重複規範指令偵測細節）
+- 交付前對改動檔跑 lint，確保通過再回報（指令選用依派發 prompt 給的指令慣例檔，guidelines 不重複規範）

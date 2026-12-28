@@ -75,7 +75,7 @@ Subagent 自行讀檔、自行整合 findings、直接輸出本 skill 定義的�
 
 ## Reviewer Subagent Prompt 模板（呼叫方展開派發；模板內文＝subagent 收到的執行規範）
 
-本章節是 Review 維度、嚴重程度、判定規則、輸出格式的 **single source of truth**——所有規範均內嵌於下方 prompt 模板。文件其他章節（如「Targeted Check 模式」、「與 Pipeline 的關係」）僅描述外圍流程，不另存規範副本。
+本章節是 Review 維度、嚴重程度、判定規則、輸出格式的 **single source of truth**——所有規範均內嵌於下方 prompt 模板。文件其他章節（如「Targeted Check 模式」）僅描述外圍流程，不另存規範副本。
 
 呼叫方依模式組裝 prompt 並用 Agent tool 派發。
 

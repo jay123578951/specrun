@@ -560,7 +560,7 @@ Coder 判斷測試失敗原因是「測試與驗收依據不符」時（不論�
 
 ### 遇到阻塞
 
-依 `${CLAUDE_SKILL_DIR}/references/blocked-report.md` 的模板：先輸出 debug 檔 `.claude/debug/{changeName}-{timestamp}.md`（生命週期見確認規格文件（Step 2）的 lazy cleanup 與實測與報告（Step 7）的主動刪），再向使用者顯示阻塞摘要。
+依 `${CLAUDE_SKILL_DIR}/references/blocked-report.md` 的模板：先輸出 debug 檔 `.claude/debug/{changeName}-{timestamp}.md`（生命週期見確認規格文件（Step 2）的 lazy cleanup；完成報告顯示後由 srun 的 hook 清掉），再向使用者顯示阻塞摘要。
 
 ---
 
