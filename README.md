@@ -147,7 +147,7 @@ xattr -d com.apple.quarantine /Applications/specrun.app
 | Skill | 說明 | 來源 |
 | --- | --- | --- |
 | [roadmap](srun/skills/roadmap/SKILL.md) | 開發項追蹤（Beta）。大功能要分好幾次做時，在 `openspec/roadmap/` 記錄怎麼切、先做哪段。整項做完檔案自動刪掉。 | specrun |
-| [comment](srun/skills/comment/SKILL.md) | 註解整理。對舊 code 或別人的 branch 手動跑：刪掉讀 code 就懂的註解，留下說明「為什麼」的。 | specrun |
+| [comment](srun/skills/comment/SKILL.md) | 註解整理。對舊 code 或別人的 branch 手動跑：刪掉讀 code 就懂的註解和說明自家設計理由的註解，留下描述第三方東西行為的。 | specrun |
 | [retro](srun/skills/retro/SKILL.md) | 追蹤 kit 裡的防錯規則還需不需要存在。給維護 kit 的人用。 | specrun |
 
 ### 通用知識 `srun-common`
