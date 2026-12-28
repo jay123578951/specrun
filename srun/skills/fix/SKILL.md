@@ -287,7 +287,7 @@ node "${CLAUDE_SKILL_DIR}/../../scripts/change-list.mjs" list .claude/debug/fix-
 - {檔案:行號}：`{註解原文}`
   沒把握的原因：{原因}
 
-### 順手看到的（跟這次無關，要不要處理你決定）
+### 順手看到的（要不要處理你決定）
 - {位置：看到什麼}
 
 ### retro
