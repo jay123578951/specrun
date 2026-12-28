@@ -51,6 +51,8 @@ const usageOnce = () => { const seen = new Set(); return m => { if (!m.usage) re
 const toolCalls = lines => lines.reduce((n, o) => n + (o.type === 'assistant' && Array.isArray(o.message?.content) ? o.message.content.filter(c => c.type === 'tool_use').length : 0), 0)
 const skillsUsed = lines => [...new Set(lines.flatMap(o => o.type === 'assistant' && Array.isArray(o.message?.content) ? o.message.content.filter(c => c.type === 'tool_use' && c.name === 'Skill').map(c => c.input?.skill).filter(Boolean) : []))]
 const min = (a, b) => a && b ? +((b - a) / 60000).toFixed(1) : null
+// subagent 紀錄裡不是工具結果的 user 行：派發 prompt，或主對話後來再送進來的訊息
+const isMessage = o => { if (o.type !== 'user') return false; const c = (o.message || {}).content; return typeof c === 'string' || (Array.isArray(c) && !c.some(p => p.type === 'tool_result')) }
 
 const all = readJsonl(transcript)
 if (!since) {
@@ -106,15 +108,24 @@ for (const d of dispatches) {
   const row = { role: role(d.description), batch: batch(d.description), kind: kind(d.description), model: d.model, min: null, toolCalls: null, skills: [], ...emptyUsage(), description: d.description }
   if (existsSync(p)) {
     const lines = readJsonl(p); const u = emptyUsage(); const mc = {}; let a = null, b = null; const once = usageOnce()
-    for (const o of lines) { const t = ts(o); if (!t) continue; a = a || t; b = t; const m = o.message || {}; if (once(m)) { sumUsage(u, m.usage); mc[m.model] = (mc[m.model] || 0) + 1 } }
-    Object.assign(row, u, { min: min(a, b), toolCalls: toolCalls(lines), skills: skillsUsed(lines), model: Object.entries(mc).sort((x, y) => y[1] - x[1])[0]?.[0] || d.model })
+    // 用時只算 agent 真的在跑的區段：第一行的 attachment 時間是 session 開始不是 agent 開始；
+    // agent 交回後被主對話叫回來續做，中間閒置的空檔不算
+    let active = 0, seg = null
+    for (const o of lines) {
+      const t = ts(o); if (!t || o.type === 'attachment') continue
+      if (isMessage(o)) { if (seg) active += b - seg; seg = t }
+      a = a || t; seg = seg || t; b = t
+      const m = o.message || {}; if (once(m)) { sumUsage(u, m.usage); mc[m.model] = (mc[m.model] || 0) + 1 }
+    }
+    if (seg) active += b - seg
+    Object.assign(row, u, { min: a ? +(active / 60000).toFixed(1) : null, toolCalls: toolCalls(lines), skills: skillsUsed(lines), model: Object.entries(mc).sort((x, y) => y[1] - x[1])[0]?.[0] || d.model })
     if (a && b) intervals.push([a, b])
   }
   out.push(row)
 }
 if (existsSync(subDir)) for (const f of readdirSync(subDir)) {
   const id = f.replace(/^agent-|\.jsonl$/g, ''); if (seen.has(id) || !f.endsWith('.jsonl')) continue
-  const lines = readJsonl(join(subDir, f)).filter(inWindow); if (!lines.length) continue
+  const lines = readJsonl(join(subDir, f)).filter(o => o.type !== 'attachment' && inWindow(o)); if (!lines.length) continue
   const u = emptyUsage(); const mc = {}; let a = null, b = null; const once = usageOnce()
   for (const o of lines) { const t = ts(o); if (!t) continue; a = a || t; b = t; const m = o.message || {}; if (once(m)) { sumUsage(u, m.usage); mc[m.model] = (mc[m.model] || 0) + 1 } }
   out.push({ role: 'other', batch: null, kind: 'first', model: Object.entries(mc).sort((x, y) => y[1] - x[1])[0]?.[0] || null, min: min(a, b), toolCalls: toolCalls(lines), skills: skillsUsed(lines), ...u, description: '（未對應到派發紀錄）' })
