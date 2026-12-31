@@ -55,8 +55,8 @@ flowchart LR
 | [specrun 桌面 App](https://github.com/jay123578951/specrun-app) | 否 | 用桌面畫面看規格與任務。不裝就用文字編輯器看 |
 
 ```bash
-npm install -g @fission-ai/openspec@latest   # 裝 OpenSpec CLI
-openspec init                                # 在你的專案裡跑一次，建出 openspec/ 目錄
+npm install -g --engine-strict @fission-ai/openspec@latest   # 裝 OpenSpec CLI，Node 太舊時會停下
+openspec init                                                # 在你的專案裡跑一次，建出 openspec/ 目錄
 ```
 
 <p align="center"><img src=".github/assets/specrun-app-icon.png" width="104" alt=""></p>
