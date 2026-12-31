@@ -63,11 +63,13 @@ openspec init                                # 在你的專案裡跑一次，建
 
 [specrun 桌面 App](https://github.com/jay123578951/specrun-app) 是另一個獨立的 repo。它把 `openspec/` 目錄裡的變更清單、規格與任務顯示成一個桌面畫面，讀的是 OpenSpec CLI 寫出來的同一批檔案。
 
-到 [Releases](https://github.com/jay123578951/specrun-app/releases) 下載安裝後，補跑這一行。沒跑的話，第一次開啟會被 macOS 擋下來說它「已損毀」：
+要安裝的話，在終端機執行這一行。需要 Apple 晶片（M 系列）的 Mac：
 
 ```bash
-xattr -d com.apple.quarantine /Applications/specrun.app
+curl -fsSL https://raw.githubusercontent.com/jay123578951/specrun-app/main/install.sh | sh
 ```
+
+它會把最新版裝進「應用程式」資料夾並打開。電腦上沒有 OpenSpec CLI 的話會一起裝。想改用安裝檔，步驟見 [specrun-app 的 README](https://github.com/jay123578951/specrun-app#安裝)。
 
 ### 2. 裝 plugin
 
